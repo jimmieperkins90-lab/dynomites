@@ -194,10 +194,23 @@ export async function getStandingsForSeason(year: number): Promise<StandingsRow[
     made_playoffs: row.made_playoffs,
   }));
 
+  // final_rank is only ever set once the playoffs conclude (see the
+  // bracket-sync block in syncSleeper.ts), and regular_season_rank is
+  // never populated by the sync at all (always null -- see the comment on
+  // isBetterRegularSeason below, which exists for exactly this reason).
+  // During the season, that meant every row fell back to the same 999 and
+  // the "sort" was a no-op -- rows just showed up in whatever order
+  // Supabase happened to return them, not by record. Once a team has a
+  // real final_rank, that's authoritative (it reflects the actual playoff
+  // result, not just regular-season record) and sorts first; everyone else
+  // falls back to the same wins-then-points_for ordering used elsewhere
+  // in this file for exactly this "no official rank yet" situation.
   rows.sort((a, b) => {
-    const rankA = a.final_rank ?? a.regular_season_rank ?? 999;
-    const rankB = b.final_rank ?? b.regular_season_rank ?? 999;
-    return rankA - rankB;
+    if (a.final_rank != null && b.final_rank != null) return a.final_rank - b.final_rank;
+    if (a.final_rank != null) return -1;
+    if (b.final_rank != null) return 1;
+    if (a.wins !== b.wins) return b.wins - a.wins;
+    return (b.points_for ?? 0) - (a.points_for ?? 0);
   });
 
   return rows;
