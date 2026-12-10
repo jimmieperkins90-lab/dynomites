@@ -5,6 +5,7 @@ import {
   getProjectedWinTotals,
   getLineResult,
   getTeamBettingRecords,
+  getChampionOdds,
   type TeamBettingRecord,
   type ProjectedLine,
 } from "@/lib/queries";
@@ -31,6 +32,13 @@ function toWinTotalLine(expected: number): number {
   let line = Math.round(expected * 2) / 2;
   if (Number.isInteger(line)) line += 0.5;
   return line;
+}
+
+function formatChampOdds(p: number | undefined): string {
+  if (p == null) return "—";
+  if (p === 0) return "0%";
+  if (p < 0.005) return "<1%";
+  return `${Math.round(p * 100)}%`;
 }
 
 function groupByWeek(lines: ProjectedLine[]): { week: number; games: ProjectedLine[] }[] {
@@ -129,9 +137,10 @@ export default async function BettingPage({
   const requestedYear = params.season ? parseInt(params.season, 10) : undefined;
   const activeYear = years.includes(requestedYear ?? -1) ? (requestedYear as number) : years[0];
 
-  const [lines, winTotals] = await Promise.all([
+  const [lines, winTotals, championOdds] = await Promise.all([
     getProjectedLines(activeYear),
     getProjectedWinTotals(activeYear),
+    getChampionOdds(activeYear),
   ]);
 
   const weeks = groupByWeek(lines);
@@ -172,15 +181,16 @@ export default async function BettingPage({
       </p>
 
       <section className="mb-12">
-        <h2 className="font-display text-xl text-[var(--color-rust)] mb-4 tracking-wide">Season Win Totals</h2>
+        <h2 className="font-display text-xl text-[var(--color-cream)] mb-4 tracking-wide [text-shadow:2px_2px_0_rgba(0,0,0,0.25)]">Season Win Totals</h2>
         <div className="panel overflow-x-auto">
-          <table className="w-full text-sm min-w-[480px]">
+          <table className="w-full text-sm min-w-[560px]">
             <thead>
               <tr className="text-left text-[rgba(32,32,15,0.5)] font-mono text-xs uppercase">
                 <th className="px-4 py-3 font-normal">Team</th>
                 <th className="px-4 py-3 font-normal text-right">Current W-L</th>
                 <th className="px-4 py-3 font-normal text-right">Preseason Line</th>
                 <th className="px-4 py-3 font-normal text-right">Current Line</th>
+                <th className="px-4 py-3 font-normal text-right">Champion Odds</th>
               </tr>
             </thead>
             <tbody>
@@ -209,6 +219,9 @@ export default async function BettingPage({
                     <td className="px-4 py-2.5 font-mono text-right text-[var(--color-gold)] font-bold">
                       {toWinTotalLine(row.projected_final_wins).toFixed(1)}
                     </td>
+                    <td className="px-4 py-2.5 font-mono text-right">
+                      {formatChampOdds(championOdds[row.team_season_id])}
+                    </td>
                   </tr>
                 ))}
             </tbody>
@@ -218,7 +231,7 @@ export default async function BettingPage({
 
       {records.length > 0 && (
         <section className="mb-12">
-          <h2 className="font-display text-xl text-[var(--color-rust)] mb-2 tracking-wide">Team Betting Records</h2>
+          <h2 className="font-display text-xl text-[var(--color-cream)] mb-2 tracking-wide [text-shadow:2px_2px_0_rgba(0,0,0,0.25)]">Team Betting Records</h2>
           <p className="font-body text-sm text-[rgba(32,32,15,0.6)] mb-4">
             Season to date, from every graded game: ATS is the record against the spread, and O/U is
             how often the game total went over or under. Click a team for its game-by-game results.
@@ -237,7 +250,7 @@ export default async function BettingPage({
       )}
 
       <section>
-        <h2 className="font-display text-xl text-[var(--color-rust)] mb-4 tracking-wide">Lines by Week</h2>
+        <h2 className="font-display text-xl text-[var(--color-cream)] mb-4 tracking-wide [text-shadow:2px_2px_0_rgba(0,0,0,0.25)]">Lines by Week</h2>
         {weeks.length === 0 ? (
           <p className="font-body opacity-60">No projected games available right now.</p>
         ) : (

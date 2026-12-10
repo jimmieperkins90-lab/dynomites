@@ -1211,6 +1211,138 @@ export function getTeamBettingRecords(lines: ProjectedLine[]): TeamBettingRecord
   return Array.from(byTeam.values());
 }
 
+// Chance each team wins the championship, by Monte Carlo simulation:
+//   1. play out every unplayed regular-season game (scores drawn around each
+//      team's calibrated projection -- see getProjectedLines -- so both wins
+//      and points-for, the tiebreaker, move realistically)
+//   2. seed the top 6 by wins then points for; seeds 1-2 get a bye
+//   3. play the fixed bracket: 3v6 and 4v5, then 1 vs the 3/6 winner and
+//      2 vs the 4/5 winner, then the final
+// Playoff games that have already been played keep their real result, so the
+// odds stay correct once the playoffs start (and hit 100% / 0% at the end).
+// Playoff scoring uses each team's average score so far, shrunk toward the
+// league average. Seeded random numbers keep the result stable between loads.
+// Returns team_season_id -> probability (0-1).
+export async function getChampionOdds(year: number, sims = 20000): Promise<Record<string, number>> {
+  const [standings, games, lines, sigma] = await Promise.all([
+    getStandingsForSeason(year),
+    getGamesForSeason(year),
+    getProjectedLines(year),
+    getLeagueScoreStdDev(),
+  ]);
+  if (standings.length < 6) return {};
+
+  const ids = standings.map((s) => s.team_season_id);
+
+  // Team ratings: average actual score so far, shrunk toward the league mean
+  // (as if each team had 6 extra league-average games -- a team's scoring so
+  // far overstates how far it really is above or below average).
+  const scoresBy = new Map<string, number[]>();
+  const allScores: number[] = [];
+  for (const g of games) {
+    if (g.is_playoff || !g.game_played || !g.away_team_season_id) continue;
+    if (g.home_points == null || g.away_points == null) continue;
+    for (const [id, pts] of [
+      [g.home_team_season_id, g.home_points],
+      [g.away_team_season_id, g.away_points],
+    ] as [string, number][]) {
+      (scoresBy.get(id) ?? scoresBy.set(id, []).get(id)!).push(pts);
+      allScores.push(pts);
+    }
+  }
+  const leagueMean = allScores.length ? allScores.reduce((a, b) => a + b, 0) / allScores.length : 110;
+  const rating = new Map<string, number>();
+  for (const id of ids) {
+    const sc = scoresBy.get(id) ?? [];
+    rating.set(id, (sc.reduce((a, b) => a + b, 0) + 6 * leagueMean) / (sc.length + 6));
+  }
+
+  // Unplayed regular-season games: projected means from the line when there is
+  // one, otherwise from the two teams' ratings.
+  const lineByMatchup = new Map(lines.map((l) => [l.matchup_id, l]));
+  type Remaining = { home: string; away: string; hMu: number; aMu: number };
+  const remaining: Remaining[] = [];
+  for (const g of games) {
+    if (g.is_playoff || g.game_played || !g.away_team_season_id) continue;
+    const line = lineByMatchup.get(g.home_matchup_id);
+    remaining.push({
+      home: g.home_team_season_id,
+      away: g.away_team_season_id,
+      hMu: line ? line.home_projected : rating.get(g.home_team_season_id) ?? leagueMean,
+      aMu: line ? line.away_projected : rating.get(g.away_team_season_id) ?? leagueMean,
+    });
+  }
+
+  // Playoff games already played (championship bracket only, not place games).
+  const playedPlayoff = new Map<string, string>(); // "idA|idB" (sorted) -> winner
+  for (const g of games) {
+    if (!g.is_playoff || g.phase !== "winners_bracket" || !g.game_played || !g.away_team_season_id) continue;
+    if (g.home_points == null || g.away_points == null) continue;
+    const round = g.round_game ?? "";
+    if (/place/i.test(round) && !/^1st/i.test(round)) continue;
+    const key = [g.home_team_season_id, g.away_team_season_id].sort().join("|");
+    playedPlayoff.set(key, g.home_points > g.away_points ? g.home_team_season_id : g.away_team_season_id);
+  }
+
+  // Seeded RNG (mulberry32) + normal draws (Box-Muller).
+  let state = 20261210;
+  function rand(): number {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function normal(mu: number, sd: number): number {
+    const u = Math.max(rand(), 1e-12);
+    return mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
+  }
+
+  function playoffGame(a: string, b: string): string {
+    const known = playedPlayoff.get([a, b].sort().join("|"));
+    if (known) return known;
+    return normal(rating.get(a) ?? leagueMean, sigma) >= normal(rating.get(b) ?? leagueMean, sigma) ? a : b;
+  }
+
+  const idx = new Map(ids.map((id, i) => [id, i]));
+  const baseWins = standings.map((s) => s.wins + 0.5 * s.ties);
+  const basePF = standings.map((s) => s.points_for ?? 0);
+  const titles = new Array(ids.length).fill(0);
+
+  for (let n = 0; n < sims; n++) {
+    const wins = baseWins.slice();
+    const pf = basePF.slice();
+    for (const r of remaining) {
+      const hi = idx.get(r.home);
+      const ai = idx.get(r.away);
+      if (hi == null || ai == null) continue;
+      const hs = normal(r.hMu, sigma);
+      const as = normal(r.aMu, sigma);
+      pf[hi] += hs;
+      pf[ai] += as;
+      if (hs > as) wins[hi] += 1;
+      else if (as > hs) wins[ai] += 1;
+      else {
+        wins[hi] += 0.5;
+        wins[ai] += 0.5;
+      }
+    }
+    const order = ids
+      .map((_, i) => i)
+      .sort((a, b) => wins[b] - wins[a] || pf[b] - pf[a] || rand() - 0.5);
+    const s = order.slice(0, 6).map((i) => ids[i]); // s[0] = seed 1
+    const w36 = playoffGame(s[2], s[5]);
+    const w45 = playoffGame(s[3], s[4]);
+    const sf1 = playoffGame(s[0], w36);
+    const sf2 = playoffGame(s[1], w45);
+    const champ = playoffGame(sf1, sf2);
+    titles[idx.get(champ)!] += 1;
+  }
+
+  const out: Record<string, number> = {};
+  ids.forEach((id, i) => (out[id] = titles[i] / sims));
+  return out;
+}
+
 export type PreseasonProjection = {
   team_season_id: string;
   projected_wins: number;
