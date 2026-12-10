@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Avatar } from "@/components/Avatar";
 import { getDraftHistory, getDraftPickTradeLinks, type DraftPick } from "@/lib/queries";
 import { DraftFilters } from "@/components/DraftFilters";
 
@@ -46,6 +47,26 @@ export default async function DraftPage({
         </p>
       </main>
     );
+  }
+
+  // Teams per round for each draft (picks / rounds, e.g. 48 / 4 = 12), used to
+  // turn an overall pick number into a round.slot label like 1.01 or 4.12.
+  const picksPerRound = new Map<string, number>();
+  {
+    const counts = new Map<string, { picks: number; maxRound: number }>();
+    for (const p of picks) {
+      const c = counts.get(draftKey(p)) ?? { picks: 0, maxRound: 0 };
+      c.picks += 1;
+      c.maxRound = Math.max(c.maxRound, p.round);
+      counts.set(draftKey(p), c);
+    }
+    for (const [k, c] of counts) picksPerRound.set(k, Math.round(c.picks / Math.max(c.maxRound, 1)));
+  }
+  function slotLabel(pick: DraftPick): string {
+    const per = picksPerRound.get(draftKey(pick)) ?? 0;
+    if (!per) return "—";
+    const slot = pick.pick_no - (pick.round - 1) * per;
+    return `${pick.round}.${String(slot).padStart(2, "0")}`;
   }
 
   // manager -> team name per season, so "(from X)" can name the original
@@ -190,13 +211,14 @@ export default async function DraftPage({
                 {section.title}
               </h2>
               <div className="panel overflow-x-auto">
-                <table className="w-full text-sm min-w-[520px]">
+                <table className="w-full text-sm min-w-[600px]">
                   <thead>
                     <tr className="text-left text-[rgba(32,32,15,0.5)] font-mono text-xs uppercase">
                       {section.auction ? (
                         <th className="px-4 py-3 font-normal">Price</th>
                       ) : (
                         <>
+                          <th className="px-4 py-3 font-normal">Overall</th>
                           <th className="px-4 py-3 font-normal">Rd</th>
                           <th className="px-4 py-3 font-normal">Pick</th>
                         </>
@@ -215,8 +237,9 @@ export default async function DraftPage({
                           </td>
                         ) : (
                           <>
-                            <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.round}</td>
                             <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.pick_no}</td>
+                            <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.round}</td>
+                            <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.7)]">{slotLabel(pick)}</td>
                           </>
                         )}
                         <td className="px-4 py-2.5 font-body">
@@ -229,7 +252,10 @@ export default async function DraftPage({
                         </td>
                         <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.6)]">{pick.position ?? "—"}</td>
                         <td className="px-4 py-2.5 font-body text-[rgba(32,32,15,0.8)]">
-                          {pick.team_name ?? pick.manager_name ?? "—"}
+                          <span className="inline-flex items-center gap-2">
+                            <Avatar avatar={pick.avatar} name={pick.manager_name ?? pick.team_name ?? "?"} size={22} />
+                            {pick.team_name ?? pick.manager_name ?? "—"}
+                          </span>
                           {(() => {
                             const t = tradedFrom(pick);
                             if (!t) return null;

@@ -1605,6 +1605,7 @@ export type DraftPick = {
   auction_amount: number | null; // price paid, auction drafts only
   original_manager_id: string | null; // whose slot this pick started in
   original_manager_name: string | null;
+  avatar: string | null; // drafting manager's Sleeper avatar id
 };
 
 // Every draft pick ever synced, across the initial (startup) draft and every
