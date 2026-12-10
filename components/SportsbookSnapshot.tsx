@@ -48,28 +48,62 @@ function ResultCard({ line }: { line: ProjectedLine }) {
   if (!result) return null;
   const homePts = line.home_points ?? 0;
   const awayPts = line.away_points ?? 0;
-  const homeName = line.home_team_name ?? line.home_manager_name;
-  const awayName = line.away_team_name ?? line.away_manager_name;
-  const coverName =
-    result.spread === "push" ? "Push" : `${result.spread === "home" ? homeName : awayName} covered`;
+  const total = homePts + awayPts;
   const rows = [
-    { avatar: line.home_avatar, name: homeName, pts: homePts, won: result.moneyline === "home" },
-    { avatar: line.away_avatar, name: awayName, pts: awayPts, won: result.moneyline === "away" },
+    {
+      key: "h",
+      avatar: line.home_avatar,
+      name: line.home_team_name ?? line.home_manager_name,
+      pts: homePts,
+      won: result.moneyline === "home",
+      covered: result.spread === "home",
+      spread: teamSpread(line.spread, true),
+    },
+    {
+      key: "a",
+      avatar: line.away_avatar,
+      name: line.away_team_name ?? line.away_manager_name,
+      pts: awayPts,
+      won: result.moneyline === "away",
+      covered: result.spread === "away",
+      spread: teamSpread(line.spread, false),
+    },
   ];
+  const ouLabel = result.overUnder === "push" ? "Push" : result.overUnder === "over" ? "Over" : "Under";
   return (
     <div className="panel px-4 py-3">
-      {rows.map((r, i) => (
-        <div key={i} className="flex items-center justify-between gap-3 py-0.5">
-          <span className={`font-body text-sm min-w-0 flex-1 ${r.won ? "text-[var(--color-gold)] font-bold" : ""}`}>
+      {rows.map((r) => (
+        <div key={r.key} className="flex items-center justify-between gap-3 py-0.5">
+          <span className={`font-body text-sm min-w-0 flex-1 ${r.won ? "font-bold" : ""}`}>
             <Team avatar={r.avatar} name={r.name} />
           </span>
-          <span className={`font-mono text-sm ${r.won ? "font-bold" : "text-[rgba(32,32,15,0.6)]"}`}>
+          <span
+            className={`font-mono text-xs w-16 text-center rounded px-1 py-0.5 ${
+              r.covered
+                ? "bg-[var(--color-gold)] text-[var(--color-ink)] font-bold"
+                : "text-[rgba(32,32,15,0.5)]"
+            }`}
+          >
+            {r.spread}
+          </span>
+          <span className={`font-mono text-sm w-14 text-right ${r.won ? "font-bold" : "text-[rgba(32,32,15,0.6)]"}`}>
             {r.pts.toFixed(1)}
           </span>
         </div>
       ))}
+      {result.spread === "push" && (
+        <p className="font-mono text-[11px] text-[rgba(32,32,15,0.55)] mt-1">Spread: push</p>
+      )}
       <p className="font-mono text-[11px] text-[rgba(32,32,15,0.55)] mt-1.5">
-        {coverName} · {result.overUnder === "push" ? "Push" : result.overUnder === "over" ? "Over" : "Under"} {line.over_under}
+        Total{" "}
+        <span
+          className={`px-1 py-0.5 rounded ${
+            result.overUnder === "push" ? "" : "bg-[var(--color-gold)] text-[var(--color-ink)] font-bold"
+          }`}
+        >
+          {total.toFixed(1)}
+        </span>{" "}
+        vs O/U {line.over_under} · {ouLabel}
       </p>
     </div>
   );
@@ -122,6 +156,10 @@ export function SportsbookSnapshot({ lines }: { lines: ProjectedLine[] }) {
               <Link href="/betting" className="font-mono text-xs underline opacity-60 hover:opacity-100">
                 Sportsbook
               </Link>
+            </div>
+            <div className="flex items-center justify-end gap-3 font-mono text-[10px] uppercase text-[rgba(32,32,15,0.45)] pr-4 mb-1">
+              <span className="w-16 text-center">Spread</span>
+              <span className="w-14 text-right">Final</span>
             </div>
             <div className="space-y-3">
               {results.map((l) => (
