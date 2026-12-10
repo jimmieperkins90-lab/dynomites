@@ -320,6 +320,44 @@ export async function runSleeperSync(
     log(`Draft sync failed (non-fatal, rest of sync continues): ${e}`);
   }
 
+  // ---- auction prices for earlier leagues' drafts ---------------------------
+  // The draft block above only covers THIS league's drafts. The initial
+  // auction draft belongs to the previous league in the lineage, so its
+  // picks (and their prices) are never re-fetched there. Fill in the price
+  // for any stored auction draft whose picks still have none.
+  try {
+    const { data: auctionDrafts } = await db
+      .from("drafts")
+      .select("id, sleeper_draft_id")
+      .eq("sleeper_draft_type", "auction");
+    for (const d of (auctionDrafts ?? []) as { id: string; sleeper_draft_id: string }[]) {
+      const { count } = await db
+        .from("draft_picks")
+        .select("id", { count: "exact", head: true })
+        .eq("draft_id", d.id)
+        .is("auction_amount", null);
+      if (!count) continue;
+      const sleeperPicks: SleeperDraftPick[] = await getDraftPicks(d.sleeper_draft_id);
+      const priced = sleeperPicks.filter(
+        (p) => p.metadata?.amount != null && Number.isFinite(Number(p.metadata.amount))
+      );
+      for (let i = 0; i < priced.length; i += 25) {
+        await Promise.all(
+          priced.slice(i, i + 25).map((p) =>
+            db
+              .from("draft_picks")
+              .update({ auction_amount: Math.round(Number(p.metadata!.amount)) })
+              .eq("draft_id", d.id)
+              .eq("pick_no", p.pick_no)
+          )
+        );
+      }
+      log(`Auction draft ${d.sleeper_draft_id}: saved prices for ${priced.length} of ${sleeperPicks.length} picks.`);
+    }
+  } catch (e) {
+    log(`Auction price backfill failed (non-fatal): ${e}`);
+  }
+
   for (let week = 1; week <= 18; week++) {
     let weekMatchups: SleeperMatchup[];
     try {
