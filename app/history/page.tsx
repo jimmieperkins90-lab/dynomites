@@ -5,6 +5,7 @@ import {
   getAllPlayedGames,
   buildHeadToHead,
   getDivisionTitleCountsByManager,
+  getPlayoffRatioByManager,
   getCanonicalMatchupIdMap,
   type GameResult,
 } from "@/lib/queries";
@@ -108,11 +109,12 @@ const gameTypeBadgeClass: Record<"Playoff" | "Consolation" | "Regular", string> 
 };
 
 export default async function HistoryPage() {
-  const [careerStats, teamScores, playedGames, divisionTitles, canonicalIds] = await Promise.all([
+  const [careerStats, teamScores, playedGames, divisionTitles, playoffRatios, canonicalIds] = await Promise.all([
     getCareerStats(),
     getAllTeamGameScores(),
     getAllPlayedGames(),
     getDivisionTitleCountsByManager(),
+    getPlayoffRatioByManager(),
     getCanonicalMatchupIdMap(),
   ]);
 
@@ -193,7 +195,7 @@ export default async function HistoryPage() {
                       {fmt(m.total_points_against)}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)]">
-                      {m.playoff_appearances}
+                      {(playoffRatios[m.manager_name]?.made ?? 0)}/{playoffRatios[m.manager_name]?.seasons ?? 0}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-right">
                       {divTitles > 0 ? (

@@ -333,6 +333,26 @@ export async function getDivisionTitleCountsByManager(): Promise<Record<string, 
   return counts;
 }
 
+// Playoff appearances as a made/seasons ratio per manager (e.g. 1/1). A
+// season only counts -- in either number -- once its playoffs have begun
+// (a playoff game has been played), so an in-progress season doesn't dilute
+// the ratio or hand out an appearance early.
+export async function getPlayoffRatioByManager(): Promise<Record<string, { made: number; seasons: number }>> {
+  const years = await getSeasonYears();
+  const out: Record<string, { made: number; seasons: number }> = {};
+  for (const year of years) {
+    const [standings, games] = await Promise.all([getStandingsForSeason(year), getGamesForSeason(year)]);
+    if (!games.some((g) => g.is_playoff && g.game_played)) continue;
+    for (const row of standings) {
+      const entry = out[row.manager_name] ?? { made: 0, seasons: 0 };
+      entry.seasons += 1;
+      if (row.made_playoffs) entry.made += 1;
+      out[row.manager_name] = entry;
+    }
+  }
+  return out;
+}
+
 export type PlayoffRound = {
   round: string;
   games: GameResult[];
