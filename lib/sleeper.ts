@@ -27,7 +27,9 @@ export type SleeperUser = {
   user_id: string;
   display_name: string;
   avatar: string | null;
-  metadata?: { team_name?: string };
+  // metadata.avatar is the custom TEAM logo (a full image URL) a manager can
+  // set per league; `avatar` is their personal profile photo id.
+  metadata?: { team_name?: string; avatar?: string };
 };
 
 export type SleeperRoster = {

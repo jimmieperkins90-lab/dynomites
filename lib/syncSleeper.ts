@@ -98,10 +98,14 @@ export async function runSleeperSync(
   const managerIdByUserId = new Map<string, string>();
 
   for (const u of users) {
+    // Prefer the custom team logo (metadata.avatar, a full URL) over the
+    // personal profile photo when a manager has set one.
+    const logo = u.metadata?.avatar?.trim() || null;
+    log(`Avatar for ${u.display_name}: profile=${u.avatar ?? "none"} teamLogo=${logo ?? "none"}`);
     const { data: manager, error } = await db
       .from("managers")
       .upsert(
-        { sleeper_user_id: u.user_id, display_name: u.display_name, avatar: u.avatar },
+        { sleeper_user_id: u.user_id, display_name: u.display_name, avatar: logo ?? u.avatar },
         { onConflict: "sleeper_user_id" }
       )
       .select()

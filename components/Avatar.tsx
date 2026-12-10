@@ -25,7 +25,7 @@ export function Avatar({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={`https://sleepercdn.com/avatars/thumbs/${avatar}`}
+      src={avatar.startsWith("http") ? avatar : `https://sleepercdn.com/avatars/thumbs/${avatar}`}
       alt=""
       width={size}
       height={size}
