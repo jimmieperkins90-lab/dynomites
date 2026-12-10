@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { StandingsRow, GameResult } from "@/lib/queries";
+import { Avatar } from "@/components/Avatar";
 
 export function TeamStandingsRow({ team, games }: { team: StandingsRow; games: GameResult[] }) {
   const [open, setOpen] = useState(false);
@@ -18,11 +19,16 @@ export function TeamStandingsRow({ team, games }: { team: StandingsRow; games: G
           {team.final_rank ?? team.regular_season_rank ?? "—"}
         </td>
         <td className="px-4 py-2.5">
-          <p className={`font-body ${isChampion ? "text-[var(--color-gold)] font-bold" : ""}`}>
-            {isChampion && "🏆 "}
-            {team.team_name ?? team.manager_name}
-          </p>
-          <p className="font-mono text-xs text-[rgba(32,32,15,0.5)]">{team.manager_name}</p>
+          <div className="flex items-center gap-3">
+            <Avatar avatar={team.avatar} name={team.manager_name} size={32} />
+            <div className="min-w-0">
+              <p className={`font-body ${isChampion ? "text-[var(--color-gold)] font-bold" : ""}`}>
+                {isChampion && "🏆 "}
+                {team.team_name ?? team.manager_name}
+              </p>
+              <p className="font-mono text-xs text-[rgba(32,32,15,0.5)]">{team.manager_name}</p>
+            </div>
+          </div>
         </td>
         <td className="px-4 py-2.5 font-mono text-right">{team.wins}</td>
         <td className="px-4 py-2.5 font-mono text-right">{team.losses}</td>

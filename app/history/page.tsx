@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Avatar } from "@/components/Avatar";
 import {
   getCareerStats,
   getAllTeamGameScores,
@@ -184,7 +185,12 @@ export default async function HistoryPage() {
                 const divTitles = divisionTitles[m.manager_name] ?? 0;
                 return (
                   <tr key={m.manager_id} className="border-t border-[rgba(32,32,15,0.12)]">
-                    <td className="px-4 py-2.5 font-body">{m.manager_name}</td>
+                    <td className="px-4 py-2.5 font-body">
+                      <span className="flex items-center gap-2.5">
+                        <Avatar avatar={m.avatar} name={m.manager_name} size={26} />
+                        {m.manager_name}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 font-mono text-right">{m.total_wins}</td>
                     <td className="px-4 py-2.5 font-mono text-right">{m.total_losses}</td>
                     <td className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)]">
