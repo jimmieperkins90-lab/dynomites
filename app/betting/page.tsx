@@ -34,11 +34,14 @@ function toWinTotalLine(expected: number): number {
   return line;
 }
 
+// Sportsbook-style American odds from a win probability: favorites are -X
+// (risk X to win 100), longshots are +X (win X on a 100 bet). Teams with
+// effectively no chance (under 0.1%) have no price.
 function formatChampOdds(p: number | undefined): string {
-  if (p == null) return "—";
-  if (p === 0) return "0%";
-  if (p < 0.005) return "<1%";
-  return `${Math.round(p * 100)}%`;
+  if (p == null || p < 0.001) return "—";
+  const q = Math.min(p, 0.99);
+  const odds = q >= 0.5 ? Math.round(-100 * (q / (1 - q))) : Math.round(100 * ((1 - q) / q));
+  return odds > 0 ? `+${odds}` : `${odds}`;
 }
 
 function groupByWeek(lines: ProjectedLine[]): { week: number; games: ProjectedLine[] }[] {

@@ -1216,8 +1216,8 @@ export function getTeamBettingRecords(lines: ProjectedLine[]): TeamBettingRecord
 //      team's calibrated projection -- see getProjectedLines -- so both wins
 //      and points-for, the tiebreaker, move realistically)
 //   2. seed the top 6 by wins then points for; seeds 1-2 get a bye
-//   3. play the fixed bracket: 3v6 and 4v5, then 1 vs the 3/6 winner and
-//      2 vs the 4/5 winner, then the final
+//   3. play the bracket: 3v6 and 4v5, then reseed (seed 1 plays the
+//      lowest-seeded survivor, seed 2 the other), then the final
 // Playoff games that have already been played keep their real result, so the
 // odds stay correct once the playoffs start (and hit 100% / 0% at the end).
 // Playoff scoring uses each team's average score so far, shrunk toward the
@@ -1330,10 +1330,14 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
       .map((_, i) => i)
       .sort((a, b) => wins[b] - wins[a] || pf[b] - pf[a] || rand() - 0.5);
     const s = order.slice(0, 6).map((i) => ids[i]); // s[0] = seed 1
+    // Round 1: 3v6 and 4v5. The bracket RESEEDS after round 1: seed 1 plays
+    // the lowest-seeded survivor, seed 2 plays the other.
     const w36 = playoffGame(s[2], s[5]);
     const w45 = playoffGame(s[3], s[4]);
-    const sf1 = playoffGame(s[0], w36);
-    const sf2 = playoffGame(s[1], w45);
+    const seedOf = (id: string) => s.indexOf(id);
+    const [better, worse] = seedOf(w36) < seedOf(w45) ? [w36, w45] : [w45, w36];
+    const sf1 = playoffGame(s[0], worse);
+    const sf2 = playoffGame(s[1], better);
     const champ = playoffGame(sf1, sf2);
     titles[idx.get(champ)!] += 1;
   }
