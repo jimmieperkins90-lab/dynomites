@@ -189,22 +189,22 @@ export default async function HistoryPage() {
 
       <section className="mb-12">
         <h2 className="font-display text-xl text-[var(--color-rust)] mb-4 tracking-wide">Career Standings</h2>
-        <div className="panel overflow-x-auto">
-          <table className="w-full text-sm min-w-[820px]">
+        <div className="panel overflow-auto max-h-[75vh]">
+          <table className="w-full text-sm min-w-[820px] border-separate border-spacing-0">
             <thead>
               <tr className="text-left text-[rgba(32,32,15,0.5)] font-mono text-xs uppercase">
-                <th className="px-4 py-3 font-normal">Manager</th>
-                <th className="px-4 py-3 font-normal text-right">W</th>
-                <th className="px-4 py-3 font-normal text-right">L</th>
-                <th className="px-4 py-3 font-normal text-right">Win%</th>
-                <th className="px-4 py-3 font-normal text-right">PF</th>
-                <th className="px-4 py-3 font-normal text-right">PA</th>
-                <th className="px-4 py-3 font-normal text-right">Div.</th>
-                <th className="px-4 py-3 font-normal text-right">Playoff</th>
-                <th className="px-4 py-3 font-normal text-right">Consol.</th>
-                <th className="px-4 py-3 font-normal text-right">Playoffs</th>
-                <th className="px-4 py-3 font-normal text-right">Div. Titles</th>
-                <th className="px-4 py-3 font-normal text-right">Titles</th>
+                <th className="px-4 py-3 font-normal sticky top-0 left-0 z-30 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Manager</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">W</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">L</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Win%</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">PF</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">PA</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Playoffs</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Div. Titles</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Titles</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Div.</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Playoff</th>
+                <th className="px-4 py-3 font-normal text-right sticky top-0 z-20 bg-[var(--color-cream)] border-b border-[rgba(32,32,15,0.2)]">Consol.</th>
               </tr>
             </thead>
             <tbody>
@@ -218,8 +218,8 @@ export default async function HistoryPage() {
                 const winPct = games > 0 ? (m.total_wins + m.total_ties * 0.5) / games : 0;
                 const divTitles = divisionTitles[m.manager_name] ?? 0;
                 return (
-                  <tr key={m.manager_id} className="border-t border-[rgba(32,32,15,0.12)]">
-                    <td className="px-4 py-2.5 font-body">
+                  <tr key={m.manager_id} className="[&>td]:border-t [&>td]:border-[rgba(32,32,15,0.12)]">
+                    <td className="px-4 py-2.5 font-body sticky left-0 z-10 bg-[var(--color-cream)] whitespace-nowrap">
                       <span className="flex items-center gap-2.5">
                         <Avatar avatar={m.avatar} name={m.manager_name} size={26} />
                         {m.manager_name}
@@ -234,11 +234,6 @@ export default async function HistoryPage() {
                     <td className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)]">
                       {fmt(m.total_points_against)}
                     </td>
-                    {(["division", "playoff", "consolation"] as const).map((k) => (
-                      <td key={k} className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)] whitespace-nowrap">
-                        {fmtRecord(splits[m.manager_name]?.[k])}
-                      </td>
-                    ))}
                     <td className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)]">
                       {(playoffRatios[m.manager_name]?.made ?? 0)}/{playoffRatios[m.manager_name]?.seasons ?? 0}
                     </td>
@@ -256,6 +251,11 @@ export default async function HistoryPage() {
                         <span className="text-[rgba(32,32,15,0.3)]">0</span>
                       )}
                     </td>
+                    {(["division", "playoff", "consolation"] as const).map((k) => (
+                      <td key={k} className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)] whitespace-nowrap">
+                        {fmtRecord(splits[m.manager_name]?.[k])}
+                      </td>
+                    ))}
                   </tr>
                 );
               })}
