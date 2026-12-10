@@ -1222,8 +1222,11 @@ export function getTeamBettingRecords(lines: ProjectedLine[]): TeamBettingRecord
 // odds stay correct once the playoffs start (and hit 100% / 0% at the end).
 // Playoff scoring uses each team's average score so far, shrunk toward the
 // league average. Seeded random numbers keep the result stable between loads.
-// Returns team_season_id -> probability (0-1).
-export async function getChampionOdds(year: number, sims = 20000): Promise<Record<string, number>> {
+// Returns team_season_id -> { title: probability (0-1), eliminated: true when
+// the team can no longer win it (missed every simulated playoff bracket, or
+// already lost a bracket game) }.
+export type ChampionOdds = { title: number; eliminated: boolean };
+export async function getChampionOdds(year: number, sims = 20000): Promise<Record<string, ChampionOdds>> {
   const [standings, games, lines, sigma] = await Promise.all([
     getStandingsForSeason(year),
     getGamesForSeason(year),
@@ -1275,13 +1278,16 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
 
   // Playoff games already played (championship bracket only, not place games).
   const playedPlayoff = new Map<string, string>(); // "idA|idB" (sorted) -> winner
+  const lostInBracket = new Set<string>();
   for (const g of games) {
     if (!g.is_playoff || g.phase !== "winners_bracket" || !g.game_played || !g.away_team_season_id) continue;
     if (g.home_points == null || g.away_points == null) continue;
     const round = g.round_game ?? "";
     if (/place/i.test(round) && !/^1st/i.test(round)) continue;
     const key = [g.home_team_season_id, g.away_team_season_id].sort().join("|");
-    playedPlayoff.set(key, g.home_points > g.away_points ? g.home_team_season_id : g.away_team_season_id);
+    const homeWon = g.home_points > g.away_points;
+    playedPlayoff.set(key, homeWon ? g.home_team_season_id : g.away_team_season_id);
+    lostInBracket.add(homeWon ? g.away_team_season_id : g.home_team_season_id);
   }
 
   // Seeded RNG (mulberry32) + normal draws (Box-Muller).
@@ -1307,6 +1313,7 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
   const baseWins = standings.map((s) => s.wins + 0.5 * s.ties);
   const basePF = standings.map((s) => s.points_for ?? 0);
   const titles = new Array(ids.length).fill(0);
+  const madePlayoffs = new Array(ids.length).fill(0);
 
   for (let n = 0; n < sims; n++) {
     const wins = baseWins.slice();
@@ -1330,6 +1337,7 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
       .map((_, i) => i)
       .sort((a, b) => wins[b] - wins[a] || pf[b] - pf[a] || rand() - 0.5);
     const s = order.slice(0, 6).map((i) => ids[i]); // s[0] = seed 1
+    for (const id of s) madePlayoffs[idx.get(id)!] += 1;
     // Round 1: 3v6 and 4v5. The bracket RESEEDS after round 1: seed 1 plays
     // the lowest-seeded survivor, seed 2 plays the other.
     const w36 = playoffGame(s[2], s[5]);
@@ -1342,8 +1350,13 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
     titles[idx.get(champ)!] += 1;
   }
 
-  const out: Record<string, number> = {};
-  ids.forEach((id, i) => (out[id] = titles[i] / sims));
+  const out: Record<string, ChampionOdds> = {};
+  ids.forEach((id, i) => {
+    out[id] = {
+      title: titles[i] / sims,
+      eliminated: madePlayoffs[i] === 0 || lostInBracket.has(id),
+    };
+  });
   return out;
 }
 

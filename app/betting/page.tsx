@@ -35,13 +35,15 @@ function toWinTotalLine(expected: number): number {
 }
 
 // Sportsbook-style American odds from a win probability: favorites are -X
-// (risk X to win 100), longshots are +X (win X on a 100 bet). Teams with
-// effectively no chance (under 0.1%) have no price.
-function formatChampOdds(p: number | undefined): string {
-  if (p == null || p < 0.001) return "—";
-  const q = Math.min(p, 0.99);
-  const odds = q >= 0.5 ? Math.round(-100 * (q / (1 - q))) : Math.round(100 * ((1 - q) / q));
-  return odds > 0 ? `+${odds}` : `${odds}`;
+// (risk X to win 100), longshots are +X (win X on a 100 bet), capped at
+// +100000. Teams that are out of the playoffs show "---".
+function formatChampOdds(o: { title: number; eliminated: boolean } | undefined): string {
+  if (!o) return "—";
+  if (o.eliminated) return "---";
+  const q = Math.min(o.title, 0.99);
+  const odds = q >= 0.5 ? Math.round(-100 * (q / (1 - q))) : q <= 0 ? 100000 : Math.round(100 * ((1 - q) / q));
+  const capped = Math.min(odds, 100000);
+  return capped > 0 ? `+${capped}` : `${capped}`;
 }
 
 function groupByWeek(lines: ProjectedLine[]): { week: number; games: ProjectedLine[] }[] {
