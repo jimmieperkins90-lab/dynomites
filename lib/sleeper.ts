@@ -97,6 +97,7 @@ export type SleeperDraftPick = {
     first_name?: string;
     last_name?: string;
     team?: string;
+    amount?: string | number; // auction drafts: price paid
   };
 };
 

@@ -298,6 +298,10 @@ export async function runSleeperSync(
           player_name: playerInfo?.full_name ?? null,
           position: playerInfo?.position ?? pick.metadata?.position ?? null,
           is_keeper: Boolean(pick.is_keeper),
+          auction_amount:
+            pick.metadata?.amount != null && Number.isFinite(Number(pick.metadata.amount))
+              ? Math.round(Number(pick.metadata.amount))
+              : null,
         };
       });
       if (pickRows.length) {

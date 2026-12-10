@@ -3,6 +3,8 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 export function DraftFilters({
+  drafts,
+  activeDraft,
   teams,
   rounds,
   positions,
@@ -10,6 +12,8 @@ export function DraftFilters({
   activeRound,
   activePosition,
 }: {
+  drafts: { key: string; label: string }[];
+  activeDraft: string;
   teams: string[];
   rounds: number[];
   positions: string[];
@@ -33,6 +37,19 @@ export function DraftFilters({
 
   return (
     <div className="flex gap-3 flex-wrap">
+      <select
+        value={activeDraft}
+        onChange={(e) => update("draft", e.target.value)}
+        className={selectClass}
+      >
+        <option value="">Latest draft</option>
+        <option value="all">All drafts</option>
+        {drafts.map((d) => (
+          <option key={d.key} value={d.key}>
+            {d.label}
+          </option>
+        ))}
+      </select>
       <select
         value={activeTeam ?? ""}
         onChange={(e) => update("team", e.target.value)}

@@ -1602,6 +1602,7 @@ export type DraftPick = {
   team_season_id: string | null;
   team_name: string | null;
   manager_name: string | null;
+  auction_amount: number | null; // price paid, auction drafts only
 };
 
 // Every draft pick ever synced, across the initial (startup) draft and every

@@ -17,6 +17,14 @@ function sectionTitle(pick: DraftPick): string {
   return format ? `${base} · ${format}` : base;
 }
 
+function draftKey(pick: DraftPick): string {
+  return `${pick.draft_type}-${pick.season_year}`;
+}
+
+function isAuction(pick: DraftPick): boolean {
+  return pick.sleeper_draft_type === "auction";
+}
+
 function teamLabel(pick: DraftPick): string | null {
   return pick.team_name ?? pick.manager_name ?? null;
 }
@@ -24,7 +32,7 @@ function teamLabel(pick: DraftPick): string | null {
 export default async function DraftPage({
   searchParams,
 }: {
-  searchParams: Promise<{ team?: string; round?: string; position?: string }>;
+  searchParams: Promise<{ team?: string; round?: string; position?: string; draft?: string }>;
 }) {
   const picks = await getDraftHistory();
 
@@ -43,11 +51,48 @@ export default async function DraftPage({
   const activeTeam = params.team ?? null;
   const activeRound = params.round ? parseInt(params.round, 10) : null;
   const activePosition = params.position?.toUpperCase() ?? null;
+  const draftParam = params.draft ?? "";
+
+  // Every draft that exists, newest first (a rookie draft wins a same-year tie
+  // against the initial draft). The newest one is shown by default; the Draft
+  // filter reveals the rest.
+  const draftList = new Map<string, { key: string; label: string; year: number; initial: boolean }>();
+  for (const pick of picks) {
+    const key = draftKey(pick);
+    if (!draftList.has(key)) {
+      draftList.set(key, {
+        key,
+        label: sectionTitle(pick),
+        year: pick.season_year,
+        initial: pick.draft_type === "initial",
+      });
+    }
+  }
+  const draftsNewestFirst = Array.from(draftList.values()).sort((a, b) =>
+    a.year !== b.year ? b.year - a.year : Number(a.initial) - Number(b.initial)
+  );
+  const latestKey = draftsNewestFirst[0].key;
+  const anyPickFilter = !!(activeTeam || activeRound != null || activePosition);
+
+  // Which draft(s) to show: an explicit choice wins; otherwise only the latest
+  // draft -- unless a team/round/position filter is set, which searches all.
+  const visibleKeys: Set<string> | null =
+    draftParam === "all"
+      ? null
+      : draftList.has(draftParam)
+        ? new Set([draftParam])
+        : anyPickFilter
+          ? null
+          : new Set([latestKey]);
+  const showingLatestOnly = visibleKeys != null && !draftList.has(draftParam);
 
   // Filter option lists are built from the FULL unfiltered pick set, so
   // choosing one filter doesn't narrow the options available in the others.
   const allTeams = Array.from(new Set(picks.map(teamLabel).filter((t): t is string => !!t))).sort();
-  const allRounds = Array.from(new Set(picks.map((p) => p.round))).sort((a, b) => a - b);
+  // Auction drafts have no rounds, so they don't contribute round options.
+  const allRounds = Array.from(new Set(picks.filter((p) => !isAuction(p)).map((p) => p.round))).sort(
+    (a, b) => a - b
+  );
   const presentPositions = new Set(picks.map((p) => p.position).filter((p): p is string => !!p));
   const allPositions = [
     ...POSITION_ORDER.filter((p) => presentPositions.has(p)),
@@ -55,8 +100,9 @@ export default async function DraftPage({
   ];
 
   const filteredPicks = picks.filter((pick) => {
+    if (visibleKeys && !visibleKeys.has(draftKey(pick))) return false;
     if (activeTeam && teamLabel(pick) !== activeTeam) return false;
-    if (activeRound != null && pick.round !== activeRound) return false;
+    if (activeRound != null && (isAuction(pick) || pick.round !== activeRound)) return false;
     if (activePosition && (pick.position ?? "").toUpperCase() !== activePosition) return false;
     return true;
   });
@@ -66,23 +112,33 @@ export default async function DraftPage({
   // getDraftHistory's season_year desc ordering -- except the initial draft
   // always belongs at the very top regardless of its year. Sections with no
   // picks left after filtering are dropped rather than shown empty.
-  const sections = new Map<string, { title: string; picks: DraftPick[] }>();
+  const sections = new Map<string, { title: string; auction: boolean; picks: DraftPick[] }>();
   for (const pick of filteredPicks) {
     const key = `${pick.draft_type}-${pick.season_year}`;
     if (!sections.has(key)) {
-      sections.set(key, { title: sectionTitle(pick), picks: [] });
+      sections.set(key, { title: sectionTitle(pick), auction: isAuction(pick), picks: [] });
     }
     sections.get(key)!.picks.push(pick);
   }
 
   const ordered = Array.from(sections.values());
   ordered.sort((a, b) => {
-    const aInitial = a.picks[0]?.draft_type === "initial";
-    const bInitial = b.picks[0]?.draft_type === "initial";
-    if (aInitial && !bInitial) return -1;
-    if (bInitial && !aInitial) return 1;
-    return (b.picks[0]?.season_year ?? 0) - (a.picks[0]?.season_year ?? 0);
+    const ay = a.picks[0]?.season_year ?? 0;
+    const by = b.picks[0]?.season_year ?? 0;
+    if (ay !== by) return by - ay;
+    return Number(a.picks[0]?.draft_type === "initial") - Number(b.picks[0]?.draft_type === "initial");
   });
+  // Auction drafts list the biggest price paid first (unpriced picks last,
+  // in draft order).
+  for (const section of ordered) {
+    if (!section.auction) continue;
+    section.picks.sort((a, b) => {
+      const ap = a.auction_amount ?? -1;
+      const bp = b.auction_amount ?? -1;
+      if (ap !== bp) return bp - ap;
+      return a.pick_no - b.pick_no;
+    });
+  }
 
   return (
     <main className="max-w-4xl mx-auto px-4 py-10">
@@ -90,6 +146,8 @@ export default async function DraftPage({
 
       <div className="mb-10">
         <DraftFilters
+          drafts={draftsNewestFirst.map((d) => ({ key: d.key, label: d.label }))}
+          activeDraft={draftParam === "all" || draftList.has(draftParam) ? draftParam : ""}
           teams={allTeams}
           rounds={allRounds}
           positions={allPositions}
@@ -98,6 +156,12 @@ export default async function DraftPage({
           activePosition={activePosition}
         />
       </div>
+
+      {showingLatestOnly && draftsNewestFirst.length > 1 && (
+        <p className="font-body text-sm opacity-60 -mt-6 mb-8">
+          Showing the most recent draft. Use the Draft filter to see the others.
+        </p>
+      )}
 
       {ordered.length === 0 ? (
         <p className="font-body opacity-60">No picks match this filter.</p>
@@ -112,8 +176,14 @@ export default async function DraftPage({
                 <table className="w-full text-sm min-w-[520px]">
                   <thead>
                     <tr className="text-left text-[rgba(32,32,15,0.5)] font-mono text-xs uppercase">
-                      <th className="px-4 py-3 font-normal">Rd</th>
-                      <th className="px-4 py-3 font-normal">Pick</th>
+                      {section.auction ? (
+                        <th className="px-4 py-3 font-normal">Price</th>
+                      ) : (
+                        <>
+                          <th className="px-4 py-3 font-normal">Rd</th>
+                          <th className="px-4 py-3 font-normal">Pick</th>
+                        </>
+                      )}
                       <th className="px-4 py-3 font-normal">Player</th>
                       <th className="px-4 py-3 font-normal">Pos</th>
                       <th className="px-4 py-3 font-normal">Team</th>
@@ -122,8 +192,16 @@ export default async function DraftPage({
                   <tbody>
                     {section.picks.map((pick) => (
                       <tr key={pick.id} className="border-t border-[rgba(32,32,15,0.12)]">
-                        <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.round}</td>
-                        <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.pick_no}</td>
+                        {section.auction ? (
+                          <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.7)]">
+                            {pick.auction_amount != null ? `$${pick.auction_amount}` : "—"}
+                          </td>
+                        ) : (
+                          <>
+                            <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.round}</td>
+                            <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{pick.pick_no}</td>
+                          </>
+                        )}
                         <td className="px-4 py-2.5 font-body">
                           {pick.player_name ?? "Unknown"}
                           {pick.is_keeper && (
