@@ -221,36 +221,105 @@ export async function getChampion(year: number): Promise<StandingsRow | null> {
   return standings.find((r) => r.final_rank === 1) ?? null;
 }
 
-// Ranks two teams by regular-season performance: wins first, points_for as
-// the tiebreaker. `regular_season_rank` is NOT used here -- it is never
-// populated by the sync (always null in the DB) so relying on it caused
-// division champions to be picked essentially at random.
-function isBetterRegularSeason(a: StandingsRow, b: StandingsRow): boolean {
-  if (a.wins !== b.wins) return a.wins > b.wins;
-  return (a.points_for ?? 0) > (b.points_for ?? 0);
+// A division title is only awarded once the regular season is over -- i.e.
+// every regular-season game has been played, or a playoff game already has.
+// Before that the "leader" is just the current standings, not a champion.
+function isRegularSeasonComplete(games: GameResult[]): boolean {
+  const regular = games.filter((g) => !g.is_playoff && g.away_team_season_id);
+  if (regular.length === 0) return false;
+  if (games.some((g) => g.is_playoff && g.game_played)) return true;
+  return regular.every((g) => g.game_played);
 }
 
-export async function getDivisionChampions(year: number): Promise<StandingsRow[]> {
-  const standings = await getStandingsForSeason(year);
-  const byDivision = new Map<string, StandingsRow>();
+function winPct(w: number, l: number, t: number): number {
+  const n = w + l + t;
+  return n === 0 ? 0 : (w + 0.5 * t) / n;
+}
 
+// Picks the division winner among `teams` (all in one division) using:
+//   1. overall record
+//   2. record in games against division opponents
+//   3. head-to-head record among the teams still tied
+//   4. points for
+function pickDivisionWinner(teams: StandingsRow[], games: GameResult[]): StandingsRow {
+  const ids = new Set(teams.map((t) => t.team_season_id));
+  const played = games.filter(
+    (g) => !g.is_playoff && g.game_played && g.away_team_season_id && g.home_points != null && g.away_points != null
+  );
+
+  // Tally W-L-T for each team, counting only games where BOTH teams are in `pool`.
+  function recordAmong(pool: Set<string>): Map<string, number> {
+    const rec = new Map<string, { w: number; l: number; t: number }>();
+    for (const id of pool) rec.set(id, { w: 0, l: 0, t: 0 });
+    for (const g of played) {
+      const h = g.home_team_season_id;
+      const a = g.away_team_season_id as string;
+      if (!pool.has(h) || !pool.has(a)) continue;
+      const hp = g.home_points as number;
+      const ap = g.away_points as number;
+      if (hp === ap) {
+        rec.get(h)!.t++;
+        rec.get(a)!.t++;
+      } else if (hp > ap) {
+        rec.get(h)!.w++;
+        rec.get(a)!.l++;
+      } else {
+        rec.get(a)!.w++;
+        rec.get(h)!.l++;
+      }
+    }
+    const out = new Map<string, number>();
+    for (const [id, r] of rec) out.set(id, winPct(r.w, r.l, r.t));
+    return out;
+  }
+
+  function keepBest(pool: StandingsRow[], score: (t: StandingsRow) => number): StandingsRow[] {
+    const best = Math.max(...pool.map(score));
+    return pool.filter((t) => Math.abs(score(t) - best) < 1e-9);
+  }
+
+  // 1. Overall record
+  let tied = keepBest(teams, (t) => winPct(t.wins, t.losses, t.ties));
+  if (tied.length === 1) return tied[0];
+
+  // 2. Division record (games against any team in the same division)
+  const divRecord = recordAmong(ids);
+  // recordAmong counts games among ALL division teams, which is exactly
+  // each team's division record.
+  tied = keepBest(tied, (t) => divRecord.get(t.team_season_id) ?? 0);
+  if (tied.length === 1) return tied[0];
+
+  // 3. Head-to-head among the teams still tied
+  const h2h = recordAmong(new Set(tied.map((t) => t.team_season_id)));
+  tied = keepBest(tied, (t) => h2h.get(t.team_season_id) ?? 0);
+  if (tied.length === 1) return tied[0];
+
+  // 4. Points for
+  return tied.reduce((best, t) => ((t.points_for ?? 0) > (best.points_for ?? 0) ? t : best));
+}
+
+// Division champions for a season. Returns [] until the regular season is
+// complete (or the playoffs have begun), so an in-progress season never
+// shows or counts a division title.
+export async function getDivisionChampions(year: number): Promise<StandingsRow[]> {
+  const [standings, games] = await Promise.all([getStandingsForSeason(year), getGamesForSeason(year)]);
+  if (!isRegularSeasonComplete(games)) return [];
+
+  const byDivision = new Map<string, StandingsRow[]>();
   for (const row of standings) {
     if (!row.division) continue;
-    const current = byDivision.get(row.division);
-    if (!current || isBetterRegularSeason(row, current)) {
-      byDivision.set(row.division, row);
-    }
+    const list = byDivision.get(row.division) ?? [];
+    list.push(row);
+    byDivision.set(row.division, list);
   }
 
   return Array.from(byDivision.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, row]) => row);
+    .map(([, teams]) => pickDivisionWinner(teams, games));
 }
 
-// Tallies division titles per manager across every season. Skips any
-// division "champion" from a season with 0 games played (same premature-
-// data guard used on the homepage banners), so an unstarted season can
-// never award a phantom division title.
+// Tallies division titles per manager across every season. Only seasons
+// whose regular season is complete contribute (see getDivisionChampions).
 export async function getDivisionTitleCountsByManager(): Promise<Record<string, number>> {
   const years = await getSeasonYears();
   const counts: Record<string, number> = {};
