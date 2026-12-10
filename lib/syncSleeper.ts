@@ -147,6 +147,7 @@ export async function runSleeperSync(
           points_for: r.settings.fpts + (r.settings.fpts_decimal ?? 0) / 100,
           points_against: r.settings.fpts_against + (r.settings.fpts_against_decimal ?? 0) / 100,
           regular_season_rank: r.settings.rank ?? null,
+          max_pf: r.settings.ppts != null ? r.settings.ppts + (r.settings.ppts_decimal ?? 0) / 100 : null,
         },
         { onConflict: "season_id,sleeper_roster_id" }
       )

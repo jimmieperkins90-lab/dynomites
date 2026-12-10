@@ -157,6 +157,7 @@ export type StandingsRow = {
   regular_season_rank: number | null;
   final_rank: number | null;
   made_playoffs: boolean;
+  max_pf: number | null; // Sleeper "potential points" (best possible lineup each week)
 };
 
 export async function getStandingsForSeason(year: number): Promise<StandingsRow[]> {
@@ -173,7 +174,7 @@ export async function getStandingsForSeason(year: number): Promise<StandingsRow[
   const { data, error } = await supabase
     .from("team_seasons")
     .select(
-      "id, team_name, division, wins, losses, ties, points_for, points_against, regular_season_rank, final_rank, made_playoffs, managers(display_name, real_name, avatar)"
+      "id, team_name, division, wins, losses, ties, points_for, points_against, regular_season_rank, final_rank, made_playoffs, max_pf, managers(display_name, real_name, avatar)"
     )
     .eq("season_id", season.id);
   if (error || !data) return [];
@@ -192,6 +193,7 @@ export async function getStandingsForSeason(year: number): Promise<StandingsRow[
     regular_season_rank: row.regular_season_rank,
     final_rank: row.final_rank,
     made_playoffs: row.made_playoffs,
+    max_pf: row.max_pf != null ? Number(row.max_pf) : null,
   }));
 
   // final_rank is only ever set once the playoffs conclude (see the
@@ -1218,6 +1220,12 @@ export function getTeamBettingRecords(lines: ProjectedLine[]): TeamBettingRecord
 //   2. seed the top 6 by wins then points for; seeds 1-2 get a bye
 //   3. play the bracket: 3v6 and 4v5, then reseed (seed 1 plays the
 //      lowest-seeded survivor, seed 2 the other), then the final
+//   4. the six teams that MISS the playoffs play a consolation bracket for
+//      the 1st overall pick (the winner gets it): seeds 7 and 8 are the two
+//      lowest Max PF teams (byes); seeds 9-12 are the other four by record
+//      (wins, then points for); 9v12 and 10v11, reseed (seed 7 plays the
+//      lowest-seeded survivor), then the final. Max PF is Sleeper's
+//      potential points, projected forward from each team's Max PF/PF ratio.
 // Playoff games that have already been played keep their real result, so the
 // odds stay correct once the playoffs start (and hit 100% / 0% at the end).
 // Playoff scoring uses each team's average score so far, shrunk toward the
@@ -1225,7 +1233,12 @@ export function getTeamBettingRecords(lines: ProjectedLine[]): TeamBettingRecord
 // Returns team_season_id -> { title: probability (0-1), eliminated: true when
 // the team can no longer win it (missed every simulated playoff bracket, or
 // already lost a bracket game) }.
-export type ChampionOdds = { title: number; eliminated: boolean };
+export type ChampionOdds = {
+  title: number;
+  eliminated: boolean;
+  firstPick: number; // chance of winning the consolation bracket / 1st overall pick
+  firstPickEliminated: boolean; // in the playoffs (or lost a consolation game)
+};
 export async function getChampionOdds(year: number, sims = 20000): Promise<Record<string, ChampionOdds>> {
   const [standings, games, lines, sigma] = await Promise.all([
     getStandingsForSeason(year),
@@ -1290,6 +1303,20 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
     lostInBracket.add(homeWon ? g.away_team_season_id : g.home_team_season_id);
   }
 
+  // Consolation (losers) bracket games already played.
+  const playedConsolation = new Map<string, string>();
+  const lostConsolation = new Set<string>();
+  for (const g of games) {
+    if (!g.is_playoff || g.phase !== "losers_bracket" || !g.game_played || !g.away_team_season_id) continue;
+    if (g.home_points == null || g.away_points == null) continue;
+    const round = g.round_game ?? "";
+    if (/place/i.test(round) && !/^1st/i.test(round)) continue;
+    const key = [g.home_team_season_id, g.away_team_season_id].sort().join("|");
+    const homeWon = g.home_points > g.away_points;
+    playedConsolation.set(key, homeWon ? g.home_team_season_id : g.away_team_season_id);
+    lostConsolation.add(homeWon ? g.away_team_season_id : g.home_team_season_id);
+  }
+
   // Seeded RNG (mulberry32) + normal draws (Box-Muller).
   let state = 20261210;
   function rand(): number {
@@ -1303,21 +1330,33 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
     return mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
   }
 
-  function playoffGame(a: string, b: string): string {
-    const known = playedPlayoff.get([a, b].sort().join("|"));
+  function playoffGame(a: string, b: string, played = playedPlayoff): string {
+    const known = played.get([a, b].sort().join("|"));
     if (known) return known;
     return normal(rating.get(a) ?? leagueMean, sigma) >= normal(rating.get(b) ?? leagueMean, sigma) ? a : b;
   }
 
   const idx = new Map(ids.map((id, i) => [id, i]));
+  // Max PF / PF ratio per team (used to project Max PF forward); falls back to
+  // the league ratio, then to 1, if Sleeper's potential points aren't synced.
+  const withMax = standings.filter((s) => s.max_pf != null && (s.points_for ?? 0) > 0);
+  const leagueRatio = withMax.length
+    ? withMax.reduce((a, s) => a + (s.max_pf as number), 0) / withMax.reduce((a, s) => a + (s.points_for as number), 0)
+    : 1;
+  const maxRatio = standings.map((s) =>
+    s.max_pf != null && (s.points_for ?? 0) > 0 ? (s.max_pf as number) / (s.points_for as number) : leagueRatio
+  );
+  const baseMax = standings.map((s) => s.max_pf ?? s.points_for ?? 0);
   const baseWins = standings.map((s) => s.wins + 0.5 * s.ties);
   const basePF = standings.map((s) => s.points_for ?? 0);
   const titles = new Array(ids.length).fill(0);
   const madePlayoffs = new Array(ids.length).fill(0);
+  const firstPicks = new Array(ids.length).fill(0);
 
   for (let n = 0; n < sims; n++) {
     const wins = baseWins.slice();
     const pf = basePF.slice();
+    const maxPf = baseMax.slice();
     for (const r of remaining) {
       const hi = idx.get(r.home);
       const ai = idx.get(r.away);
@@ -1326,6 +1365,8 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
       const as = normal(r.aMu, sigma);
       pf[hi] += hs;
       pf[ai] += as;
+      maxPf[hi] += hs * maxRatio[hi];
+      maxPf[ai] += as * maxRatio[ai];
       if (hs > as) wins[hi] += 1;
       else if (as > hs) wins[ai] += 1;
       else {
@@ -1348,6 +1389,27 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
     const sf2 = playoffGame(s[1], better);
     const champ = playoffGame(sf1, sf2);
     titles[idx.get(champ)!] += 1;
+
+    // Consolation bracket among the six teams that missed the playoffs.
+    const inPlayoffs = new Set(s);
+    const rest = order.filter((i) => !inPlayoffs.has(ids[i]));
+    const byMax = rest.slice().sort((a, b) => maxPf[a] - maxPf[b] || rand() - 0.5);
+    const seed7 = ids[byMax[0]];
+    const seed8 = ids[byMax[1]];
+    const others = rest
+      .filter((i) => i !== byMax[0] && i !== byMax[1])
+      .sort((a, b) => wins[b] - wins[a] || pf[b] - pf[a] || rand() - 0.5)
+      .map((i) => ids[i]); // [seed 9, 10, 11, 12]
+    if (others.length === 4) {
+      const c = [seed7, seed8, ...others];
+      const cw912 = playoffGame(c[2], c[5], playedConsolation);
+      const cw1011 = playoffGame(c[3], c[4], playedConsolation);
+      const cSeed = (id: string) => c.indexOf(id);
+      const [cBetter, cWorse] = cSeed(cw912) < cSeed(cw1011) ? [cw912, cw1011] : [cw1011, cw912];
+      const cf1 = playoffGame(c[0], cWorse, playedConsolation);
+      const cf2 = playoffGame(c[1], cBetter, playedConsolation);
+      firstPicks[idx.get(playoffGame(cf1, cf2, playedConsolation))!] += 1;
+    }
   }
 
   const out: Record<string, ChampionOdds> = {};
@@ -1355,6 +1417,10 @@ export async function getChampionOdds(year: number, sims = 20000): Promise<Recor
     out[id] = {
       title: titles[i] / sims,
       eliminated: madePlayoffs[i] === 0 || lostInBracket.has(id),
+      firstPick: firstPicks[i] / sims,
+      // Teams that make the playoffs in every simulation can't be in the
+      // consolation bracket; a lost consolation game also ends the race.
+      firstPickEliminated: madePlayoffs[i] === sims || lostConsolation.has(id),
     };
   });
   return out;

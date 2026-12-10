@@ -40,10 +40,9 @@ function toWinTotalLine(expected: number): number {
 // so a team that is alive but nearly out of it sits just behind the real
 // longshots instead of far away. Teams out of the playoffs show a long dash.
 const MAX_ODDS = 20000;
-function formatChampOdds(o: { title: number; eliminated: boolean } | undefined): string {
-  if (!o) return "—";
-  if (o.eliminated) return "—";
-  const q = Math.min(o.title, 0.99);
+function formatOddsFromProb(prob: number | undefined, eliminated: boolean | undefined): string {
+  if (prob == null || eliminated) return "—";
+  const q = Math.min(prob, 0.99);
   let odds = q >= 0.5 ? Math.round(-100 * (q / (1 - q))) : q <= 0 ? MAX_ODDS : Math.round(100 * ((1 - q) / q));
   if (odds >= 1000) odds = Math.round(odds / 100) * 100;
   odds = Math.min(odds, MAX_ODDS);
@@ -192,7 +191,7 @@ export default async function BettingPage({
       <section className="mb-12">
         <h2 className="font-display text-xl text-[var(--color-cream)] mb-4 tracking-wide [text-shadow:2px_2px_0_rgba(0,0,0,0.25)]">Season Win Totals</h2>
         <div className="panel overflow-x-auto">
-          <table className="w-full text-sm min-w-[560px]">
+          <table className="w-full text-sm min-w-[640px]">
             <thead>
               <tr className="text-left text-[rgba(32,32,15,0.5)] font-mono text-xs uppercase">
                 <th className="px-4 py-3 font-normal">Team</th>
@@ -200,6 +199,7 @@ export default async function BettingPage({
                 <th className="px-4 py-3 font-normal text-right">Preseason Line</th>
                 <th className="px-4 py-3 font-normal text-right">Current Line</th>
                 <th className="px-4 py-3 font-normal text-right">Champion Odds</th>
+                <th className="px-4 py-3 font-normal text-right">1st Pick Odds</th>
               </tr>
             </thead>
             <tbody>
@@ -229,7 +229,13 @@ export default async function BettingPage({
                       {toWinTotalLine(row.projected_final_wins).toFixed(1)}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-right">
-                      {formatChampOdds(championOdds[row.team_season_id])}
+                      {formatOddsFromProb(championOdds[row.team_season_id]?.title, championOdds[row.team_season_id]?.eliminated)}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-right">
+                      {formatOddsFromProb(
+                        championOdds[row.team_season_id]?.firstPick,
+                        championOdds[row.team_season_id]?.firstPickEliminated
+                      )}
                     </td>
                   </tr>
                 ))}

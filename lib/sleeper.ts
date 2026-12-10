@@ -43,6 +43,8 @@ export type SleeperRoster = {
     fpts_decimal?: number;
     fpts_against: number;
     fpts_against_decimal?: number;
+    ppts?: number; // potential points: the best possible lineup every week ("Max PF")
+    ppts_decimal?: number;
     rank?: number;
   };
 };
