@@ -7,6 +7,7 @@ import {
   buildHeadToHead,
   getDivisionTitleCountsByManager,
   getPlayoffRatioByManager,
+  getCareerSplits,
   getCanonicalMatchupIdMap,
   type GameResult,
 } from "@/lib/queries";
@@ -15,6 +16,11 @@ export const dynamic = "force-dynamic";
 
 function fmt(n: number | null | undefined) {
   return n != null ? n.toFixed(1) : "—";
+}
+
+function fmtRecord(r: { w: number; l: number; t: number } | undefined) {
+  if (!r || r.w + r.l + r.t === 0) return "—";
+  return `${r.w}-${r.l}${r.t > 0 ? `-${r.t}` : ""}`;
 }
 
 function RecordCard({
@@ -125,12 +131,13 @@ const gameTypeBadgeClass: Record<"Playoff" | "Consolation" | "Regular", string> 
 };
 
 export default async function HistoryPage() {
-  const [careerStats, teamScores, playedGames, divisionTitles, playoffRatios, canonicalIds] = await Promise.all([
+  const [careerStats, teamScores, playedGames, divisionTitles, playoffRatios, splits, canonicalIds] = await Promise.all([
     getCareerStats(),
     getAllTeamGameScores(),
     getAllPlayedGames(),
     getDivisionTitleCountsByManager(),
     getPlayoffRatioByManager(),
+    getCareerSplits(),
     getCanonicalMatchupIdMap(),
   ]);
 
@@ -183,7 +190,7 @@ export default async function HistoryPage() {
       <section className="mb-12">
         <h2 className="font-display text-xl text-[var(--color-rust)] mb-4 tracking-wide">Career Standings</h2>
         <div className="panel overflow-x-auto">
-          <table className="w-full text-sm min-w-[640px]">
+          <table className="w-full text-sm min-w-[820px]">
             <thead>
               <tr className="text-left text-[rgba(32,32,15,0.5)] font-mono text-xs uppercase">
                 <th className="px-4 py-3 font-normal">Manager</th>
@@ -192,6 +199,9 @@ export default async function HistoryPage() {
                 <th className="px-4 py-3 font-normal text-right">Win%</th>
                 <th className="px-4 py-3 font-normal text-right">PF</th>
                 <th className="px-4 py-3 font-normal text-right">PA</th>
+                <th className="px-4 py-3 font-normal text-right">Div.</th>
+                <th className="px-4 py-3 font-normal text-right">Playoff</th>
+                <th className="px-4 py-3 font-normal text-right">Consol.</th>
                 <th className="px-4 py-3 font-normal text-right">Playoffs</th>
                 <th className="px-4 py-3 font-normal text-right">Div. Titles</th>
                 <th className="px-4 py-3 font-normal text-right">Titles</th>
@@ -224,6 +234,11 @@ export default async function HistoryPage() {
                     <td className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)]">
                       {fmt(m.total_points_against)}
                     </td>
+                    {(["division", "playoff", "consolation"] as const).map((k) => (
+                      <td key={k} className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)] whitespace-nowrap">
+                        {fmtRecord(splits[m.manager_name]?.[k])}
+                      </td>
+                    ))}
                     <td className="px-4 py-2.5 font-mono text-right text-[rgba(32,32,15,0.7)]">
                       {(playoffRatios[m.manager_name]?.made ?? 0)}/{playoffRatios[m.manager_name]?.seasons ?? 0}
                     </td>

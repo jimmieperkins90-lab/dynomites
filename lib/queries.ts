@@ -633,6 +633,63 @@ export async function getCareerStats(): Promise<CareerStat[]> {
   return data as CareerStat[];
 }
 
+export type SplitRecord = { w: number; l: number; t: number };
+export type CareerSplits = { division: SplitRecord; playoff: SplitRecord; consolation: SplitRecord };
+
+// Per-manager records split three ways, across every season played:
+//   division    -- regular-season games against a team in the same division
+//   playoff     -- winners-bracket (championship bracket) games
+//   consolation -- losers-bracket games
+// Keyed by manager name (same naming as getCareerStats).
+export async function getCareerSplits(): Promise<Record<string, CareerSplits>> {
+  const supabase = getSupabase();
+  if (!supabase) return {};
+  const [games, { data: teamRows }] = await Promise.all([
+    getAllPlayedGames(),
+    supabase.from("team_seasons").select("id, division"),
+  ]);
+  const divisionOf = new Map<string, string | null>();
+  for (const r of (teamRows ?? []) as { id: string; division: string | null }[]) {
+    divisionOf.set(r.id, r.division);
+  }
+
+  const out: Record<string, CareerSplits> = {};
+  function bucket(manager: string): CareerSplits {
+    return (out[manager] ??= {
+      division: { w: 0, l: 0, t: 0 },
+      playoff: { w: 0, l: 0, t: 0 },
+      consolation: { w: 0, l: 0, t: 0 },
+    });
+  }
+  function tally(rec: SplitRecord, pts: number, oppPts: number) {
+    if (pts > oppPts) rec.w++;
+    else if (pts < oppPts) rec.l++;
+    else rec.t++;
+  }
+
+  for (const g of games) {
+    if (g.home_points == null || g.away_points == null || !g.away_team_season_id) continue;
+    const homeName = g.home_manager_name;
+    const awayName = g.away_manager_name;
+    if (!homeName || !awayName) continue;
+
+    let kind: keyof CareerSplits | null = null;
+    if (g.is_playoff) {
+      if (g.phase === "winners_bracket") kind = "playoff";
+      else if (g.phase === "losers_bracket") kind = "consolation";
+    } else {
+      const hd = divisionOf.get(g.home_team_season_id);
+      const ad = divisionOf.get(g.away_team_season_id);
+      if (hd && ad && hd === ad) kind = "division";
+    }
+    if (!kind) continue;
+
+    tally(bucket(homeName)[kind], g.home_points, g.away_points);
+    tally(bucket(awayName)[kind], g.away_points, g.home_points);
+  }
+  return out;
+}
+
 export async function getAllTeamGameScores(): Promise<TeamGameScore[]> {
   const supabase = getSupabase();
   if (!supabase) return [];
