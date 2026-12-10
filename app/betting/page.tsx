@@ -35,15 +35,19 @@ function toWinTotalLine(expected: number): number {
 }
 
 // Sportsbook-style American odds from a win probability: favorites are -X
-// (risk X to win 100), longshots are +X (win X on a 100 bet), capped at
-// +100000. Teams that are out of the playoffs show a long dash.
+// (risk X to win 100), longshots are +X (win X on a 100 bet). Longshots round
+// to a clean number (nearest 100 once past +1000) and are capped at +20000,
+// so a team that is alive but nearly out of it sits just behind the real
+// longshots instead of far away. Teams out of the playoffs show a long dash.
+const MAX_ODDS = 20000;
 function formatChampOdds(o: { title: number; eliminated: boolean } | undefined): string {
   if (!o) return "—";
   if (o.eliminated) return "—";
   const q = Math.min(o.title, 0.99);
-  const odds = q >= 0.5 ? Math.round(-100 * (q / (1 - q))) : q <= 0 ? 100000 : Math.round(100 * ((1 - q) / q));
-  const capped = Math.min(odds, 100000);
-  return capped > 0 ? `+${capped}` : `${capped}`;
+  let odds = q >= 0.5 ? Math.round(-100 * (q / (1 - q))) : q <= 0 ? MAX_ODDS : Math.round(100 * ((1 - q) / q));
+  if (odds >= 1000) odds = Math.round(odds / 100) * 100;
+  odds = Math.min(odds, MAX_ODDS);
+  return odds > 0 ? `+${odds}` : `${odds}`;
 }
 
 function groupByWeek(lines: ProjectedLine[]): { week: number; games: ProjectedLine[] }[] {
