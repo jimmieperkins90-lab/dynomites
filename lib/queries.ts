@@ -773,9 +773,11 @@ function probToMoneyline(p: number): number {
 export type ProjectedLine = {
   matchup_id: string;
   week: number;
+  home_team_season_id: string;
   home_manager_name: string;
   home_team_name: string | null;
   home_projected: number;
+  away_team_season_id: string;
   away_manager_name: string;
   away_team_name: string | null;
   away_projected: number;
@@ -845,24 +847,97 @@ export async function getProjectedLines(year: number): Promise<ProjectedLine[]> 
   ]);
   const combinedSigma = sigma * Math.SQRT2;
 
+  // ---- Calibration -------------------------------------------------------
+  // Sleeper's projections use standard half-PPR scoring, but this league's
+  // custom scoring (0.1/carry, 0.1/completion, 5-pt pass TD, TE bonus, first
+  // downs...) produces much bigger scores, so raw projections ran ~20 points
+  // per team too low and nearly every game went over. Backtest on weeks 4-13:
+  // raw projections hit the over ~95% of the time; the calibration below hits
+  // it ~50%. It only ever looks at games from EARLIER weeks, so a week's line
+  // is the same whether it's viewed before or after the week is played.
+  //   1. ratio  = actual / projected over all teams in the previous 4 weeks
+  //   2. teamAvg = a team's own average score so far, shrunk toward the league
+  //      average (as if it had 3 extra league-average games)
+  //   3. O/U total = 50% calibrated projection + 50% team scoring averages
+  //   4. Spread / moneyline use the ratio-calibrated projection (best at
+  //      picking winners); both teams are then shifted equally so the shown
+  //      projections add up to the O/U.
+  type TeamWeek = { week: number; team: string; actual: number; proj: number | null };
+  const teamWeeks: TeamWeek[] = [];
+  for (const g of games) {
+    if (g.is_playoff || !g.game_played || !g.away_team_season_id) continue;
+    if (g.home_points == null || g.away_points == null) continue;
+    teamWeeks.push({
+      week: g.week,
+      team: g.home_team_season_id,
+      actual: g.home_points,
+      proj: frozen.get(`${g.week}-${g.home_team_season_id}`) ?? g.home_projected_points,
+    });
+    teamWeeks.push({
+      week: g.week,
+      team: g.away_team_season_id,
+      actual: g.away_points,
+      proj: frozen.get(`${g.week}-${g.away_team_season_id}`) ?? g.away_projected_points,
+    });
+  }
+  const DEFAULT_RATIO = 1.2;
+  const calibrationCache = new Map<number, { ratio: number; leagueMean: number | null }>();
+  function calibrationFor(week: number) {
+    const cached = calibrationCache.get(week);
+    if (cached) return cached;
+    const prior = teamWeeks.filter((t) => t.week < week);
+    const recent = prior.filter((t) => t.week >= week - 4 && t.proj != null && t.proj > 0);
+    let ratio = DEFAULT_RATIO;
+    if (recent.length > 0) {
+      const a = recent.reduce((sum, t) => sum + t.actual, 0);
+      const p = recent.reduce((sum, t) => sum + (t.proj as number), 0);
+      if (p > 0) ratio = Math.min(Math.max(a / p, 0.8), 1.6);
+    }
+    const leagueMean =
+      prior.length > 0 ? prior.reduce((sum, t) => sum + t.actual, 0) / prior.length : null;
+    const result = { ratio, leagueMean };
+    calibrationCache.set(week, result);
+    return result;
+  }
+  function teamAverage(team: string, week: number, leagueMean: number | null): number | null {
+    if (leagueMean == null) return null;
+    const own = teamWeeks.filter((t) => t.team === team && t.week < week);
+    const SHRINK_GAMES = 3;
+    return (own.reduce((sum, t) => sum + t.actual, 0) + SHRINK_GAMES * leagueMean) / (own.length + SHRINK_GAMES);
+  }
+
   const lines: ProjectedLine[] = [];
   for (const g of games) {
     if (!g.away_team_season_id) continue;
     if (g.is_playoff) continue;
 
-    const homeProjected = frozen.get(`${g.week}-${g.home_team_season_id}`) ?? g.home_projected_points;
-    const awayProjected = frozen.get(`${g.week}-${g.away_team_season_id}`) ?? g.away_projected_points;
-    if (homeProjected == null || awayProjected == null) continue;
+    const rawHome = frozen.get(`${g.week}-${g.home_team_season_id}`) ?? g.home_projected_points;
+    const rawAway = frozen.get(`${g.week}-${g.away_team_season_id}`) ?? g.away_projected_points;
+    if (rawHome == null || rawAway == null) continue;
 
-    const diff = homeProjected - awayProjected;
+    const { ratio, leagueMean } = calibrationFor(g.week);
+    const calHome = rawHome * ratio;
+    const calAway = rawAway * ratio;
+    const homeAvg = teamAverage(g.home_team_season_id, g.week, leagueMean);
+    const awayAvg = teamAverage(g.away_team_season_id, g.week, leagueMean);
+
+    const calTotal = calHome + calAway;
+    const total =
+      homeAvg != null && awayAvg != null ? 0.5 * calTotal + 0.5 * (homeAvg + awayAvg) : calTotal;
+
+    const diff = calHome - calAway;
+    const homeProjected = total / 2 + diff / 2;
+    const awayProjected = total / 2 - diff / 2;
     const homeWinProb = normalCdf(diff / combinedSigma);
 
     lines.push({
       matchup_id: g.home_matchup_id,
       week: g.week,
+      home_team_season_id: g.home_team_season_id,
       home_manager_name: g.home_manager_name,
       home_team_name: g.home_team_name,
       home_projected: homeProjected,
+      away_team_season_id: g.away_team_season_id,
       away_manager_name: g.away_manager_name ?? "Unknown",
       away_team_name: g.away_team_name,
       away_projected: awayProjected,
@@ -870,7 +945,7 @@ export async function getProjectedLines(year: number): Promise<ProjectedLine[]> 
       home_moneyline: probToMoneyline(homeWinProb),
       away_moneyline: probToMoneyline(1 - homeWinProb),
       spread: Math.round(diff * 2) / 2,
-      over_under: Math.round((homeProjected + awayProjected) * 2) / 2,
+      over_under: Math.round(total * 2) / 2,
       game_played: g.game_played,
       home_points: g.home_points,
       away_points: g.away_points,
@@ -988,6 +1063,439 @@ export async function getProjectedWinTotals(year: number): Promise<ProjectedStan
       };
     })
     .sort((a, b) => b.projected_final_wins - a.projected_final_wins);
+}
+
+export type PowerRanking = {
+  team_season_id: string;
+  team_name: string | null;
+  manager_name: string;
+  avatar: string | null;
+  rank: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  points_for: number | null;
+  writeup: string;
+};
+
+function teamScoreInGame(g: GameResult, teamSeasonId: string): number {
+  return g.home_team_season_id === teamSeasonId ? g.home_points ?? 0 : g.away_points ?? 0;
+}
+function opponentScoreInGame(g: GameResult, teamSeasonId: string): number {
+  return g.home_team_season_id === teamSeasonId ? g.away_points ?? 0 : g.home_points ?? 0;
+}
+function opponentNameInGame(g: GameResult, teamSeasonId: string): string {
+  const isHome = g.home_team_season_id === teamSeasonId;
+  return (isHome ? g.away_team_name ?? g.away_manager_name : g.home_team_name ?? g.home_manager_name) ?? "their opponent";
+}
+
+function meanAndStdDev(values: number[]): { mean: number; sd: number } {
+  if (values.length === 0) return { mean: 0, sd: 1 };
+  const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+  const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length;
+  return { mean, sd: Math.sqrt(variance) || 1 };
+}
+
+// Weekly power rankings with a punchy, ONE-LINE quip per team -- not a
+// dry "they're 1-0" recap. Each quip is built from whichever real signal
+// is most interesting for that team this week (a streak, a blowout, a
+// roster-vs-results mismatch, a lopsided upcoming spread), with several
+// phrasing variants per situation (see `pick` below) so it doesn't read
+// as the same mad-lib every week. This is deliberately NOT just a re-sort
+// of the Standings page -- Standings orders strictly by record, so an
+// undefeated team on a weak schedule would always sit at #1 even if it's
+// clearly the least impressive 3-0
+// team in the league.
+//
+// The score blends TWO signals in equal measure, each converted to a
+// league-wide z-score (standard deviations from the league average, so
+// values on different scales can be combined fairly):
+//
+// 1. "Performance" (50%) -- what's actually happened on the field: season
+//    points-for/game (40% of this half), season point differential/game
+//    (30%), and average score over the team's last up to 3 played games
+//    (30%, the "recent form" signal that lets a ranking move week to week
+//    instead of just tracking the standings).
+// 2. "Roster outlook" (50%) -- projected_final_wins from
+//    getProjectedWinTotals, i.e. real wins banked so far PLUS the
+//    win-probability sum of every remaining regular-season game using
+//    each team's actual roster projections. This is what stops a team
+//    from being buried after one bad week despite a genuinely strong
+//    roster (or propped up by one lucky week with a weak one) -- without
+//    it, a team currently favored by 20+ points in an upcoming game could
+//    still rank dead last off a single fluky result, which isn't a
+//    believable "power" ranking.
+//
+// Before ANY games have been played this season, there's no per-game rate
+// to compute the performance half from at all -- this falls back entirely
+// to the frozen preseason simulation (getPreseasonWinProjections) as the
+// seed ranking instead, so the page still has something meaningful to
+// show in the preseason.
+export async function getPowerRankings(year: number): Promise<PowerRanking[]> {
+  const [standings, games, lines, preseason, winTotals] = await Promise.all([
+    getStandingsForSeason(year),
+    getGamesForSeason(year),
+    getProjectedLines(year),
+    getPreseasonWinProjections(year),
+    getProjectedWinTotals(year),
+  ]);
+
+  const regularGames = games.filter((g) => !g.is_playoff && g.away_team_season_id);
+  const playedByTeam = new Map<string, GameResult[]>();
+  function pushPlayedGame(teamSeasonId: string, game: GameResult) {
+    (playedByTeam.get(teamSeasonId) ?? playedByTeam.set(teamSeasonId, []).get(teamSeasonId)!).push(game);
+  }
+  for (const g of regularGames) {
+    if (!g.game_played) continue;
+    pushPlayedGame(g.home_team_season_id, g);
+    if (g.away_team_season_id) pushPlayedGame(g.away_team_season_id, g);
+  }
+  for (const teamGames of playedByTeam.values()) {
+    teamGames.sort((a, b) => a.week - b.week);
+  }
+
+  const anyGamesPlayedYet = [...playedByTeam.values()].some((gs) => gs.length > 0);
+  const preseasonByTeam = new Map(preseason.map((p) => [p.team_season_id, p.projected_wins]));
+  const projectedFinalWinsByTeam = new Map(winTotals.map((r) => [r.team_season_id, r.projected_final_wins]));
+
+  // How many regular-season weeks have actually finished so far -- drives
+  // how much weight the frozen PRESEASON simulation still gets in the
+  // roster-outlook signal below. A single played week isn't enough
+  // sample to fully trust projected_final_wins over the preseason model
+  // (one huge or tiny week can swing it hard), so the preseason number
+  // stays a major input through roughly Week 3, then fades out entirely
+  // by Week 4 as real in-season data takes over.
+  const lastPlayedWeek = Math.max(0, ...regularGames.filter((g) => g.game_played).map((g) => g.week));
+  const preseasonWeight = Math.max(0, Math.min(1, (4 - lastPlayedWeek) / 4));
+
+  type Metrics = { teamSeasonId: string; pointsForPerGame: number; diffPerGame: number; recentAvg: number };
+  const metrics: Metrics[] = standings.map((s) => {
+    const teamGames = playedByTeam.get(s.team_season_id) ?? [];
+    const gp = teamGames.length;
+    const pointsForPerGame = gp > 0 ? (s.points_for ?? 0) / gp : 0;
+    const pointsAgainstPerGame = gp > 0 ? (s.points_against ?? 0) / gp : 0;
+    const recentGames = teamGames.slice(-3);
+    const recentAvg =
+      recentGames.length > 0
+        ? recentGames.reduce((sum, g) => sum + teamScoreInGame(g, s.team_season_id), 0) / recentGames.length
+        : 0;
+    return { teamSeasonId: s.team_season_id, pointsForPerGame, diffPerGame: pointsForPerGame - pointsAgainstPerGame, recentAvg };
+  });
+
+  const pfStats = meanAndStdDev(metrics.map((m) => m.pointsForPerGame));
+  const diffStats = meanAndStdDev(metrics.map((m) => m.diffPerGame));
+  const recentStats = meanAndStdDev(metrics.map((m) => m.recentAvg));
+
+  // "Roster outlook" blends the frozen preseason simulation with the
+  // live projected_final_wins, weighted by preseasonWeight above -- NOT
+  // just projected_final_wins on its own. Early in the season one week's
+  // results can swing projected_final_wins a lot even though the
+  // underlying rosters haven't changed at all, so leaning on the
+  // preseason number through the first few weeks keeps the "roster
+  // outlook" half of the score from overreacting to a single game.
+  const rosterOutlookByTeam = new Map<string, number>();
+  for (const s of standings) {
+    const preseasonWins = preseasonByTeam.get(s.team_season_id) ?? projectedFinalWinsByTeam.get(s.team_season_id) ?? 0;
+    const currentWins = projectedFinalWinsByTeam.get(s.team_season_id) ?? preseasonWins;
+    rosterOutlookByTeam.set(s.team_season_id, preseasonWeight * preseasonWins + (1 - preseasonWeight) * currentWins);
+  }
+  const projStats = meanAndStdDev(standings.map((s) => rosterOutlookByTeam.get(s.team_season_id) ?? 0));
+
+  const performanceZByTeam = new Map<string, number>();
+  const rosterOutlookZByTeam = new Map<string, number>();
+  const scoreByTeam = new Map<string, number>();
+  for (const m of metrics) {
+    if (anyGamesPlayedYet) {
+      const performanceZ =
+        0.4 * ((m.pointsForPerGame - pfStats.mean) / pfStats.sd) +
+        0.3 * ((m.diffPerGame - diffStats.mean) / diffStats.sd) +
+        0.3 * ((m.recentAvg - recentStats.mean) / recentStats.sd);
+      const blendedOutlook = rosterOutlookByTeam.get(m.teamSeasonId) ?? 0;
+      const rosterOutlookZ = (blendedOutlook - projStats.mean) / projStats.sd;
+      performanceZByTeam.set(m.teamSeasonId, performanceZ);
+      rosterOutlookZByTeam.set(m.teamSeasonId, rosterOutlookZ);
+      scoreByTeam.set(m.teamSeasonId, 0.5 * performanceZ + 0.5 * rosterOutlookZ);
+    } else {
+      scoreByTeam.set(m.teamSeasonId, preseasonByTeam.get(m.teamSeasonId) ?? 0);
+    }
+  }
+
+  const ranked = [...standings].sort(
+    (a, b) => (scoreByTeam.get(b.team_season_id) ?? 0) - (scoreByTeam.get(a.team_season_id) ?? 0)
+  );
+
+  // Deterministic pick from a list of phrasing variants, seeded by a
+  // string unique to this team+week -- so the SAME team+situation always
+  // gets the SAME quip within a given week (stable across re-renders/
+  // force-dynamic reloads), but different teams hitting the same
+  // situation, or the same team in a different week, land on different
+  // phrasing instead of the site repeating one mad-lib forever.
+  function pick<T>(items: T[], seed: string): T {
+    let h = 0;
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
+    return items[Math.abs(h) % items.length];
+  }
+
+  const topScorer = anyGamesPlayedYet ? [...standings].sort((a, b) => (b.points_for ?? 0) - (a.points_for ?? 0))[0] : null;
+
+  // The roster-vs-results "mismatch" narrative is restricted to the
+  // SINGLE biggest overachiever and SINGLE biggest underachiever in the
+  // whole league each week (not "anyone past a threshold") -- with a
+  // fixed threshold, several teams can clear it in the same week
+  // (especially early in the season when z-scores are noisy off 1-2
+  // games), which was producing near-identical boilerplate across
+  // multiple unrelated teams. Capping it to one team per direction
+  // guarantees this narrative can never repeat itself in a given week.
+  let biggestOverachieverId: string | null = null;
+  let biggestUnderachieverId: string | null = null;
+  if (anyGamesPlayedYet) {
+    let maxGap = -Infinity;
+    let minGap = Infinity;
+    for (const s of standings) {
+      const gap = (performanceZByTeam.get(s.team_season_id) ?? 0) - (rosterOutlookZByTeam.get(s.team_season_id) ?? 0);
+      if (gap > maxGap) {
+        maxGap = gap;
+        biggestOverachieverId = s.team_season_id;
+      }
+      if (gap < minGap) {
+        minGap = gap;
+        biggestUnderachieverId = s.team_season_id;
+      }
+    }
+    if (maxGap < 0.6) biggestOverachieverId = null;
+    if (minGap > -0.6) biggestUnderachieverId = null;
+  }
+
+  return ranked.map((row, i) => {
+    const teamGames = playedByTeam.get(row.team_season_id) ?? [];
+    const lastGame = teamGames[teamGames.length - 1];
+    const displayName = row.team_name ?? row.manager_name;
+    const seed = `${row.team_season_id}-${lastGame?.week ?? "pre"}`;
+
+    const nextLine = lines
+      .filter((l) => !l.game_played && (l.home_team_season_id === row.team_season_id || l.away_team_season_id === row.team_season_id))
+      .sort((a, b) => a.week - b.week)[0];
+    let nextOppName = "";
+    let teamSpread = 0;
+    if (nextLine) {
+      const isHome = nextLine.home_team_season_id === row.team_season_id;
+      nextOppName = (isHome ? nextLine.away_team_name ?? nextLine.away_manager_name : nextLine.home_team_name ?? nextLine.home_manager_name) as string;
+      teamSpread = isHome ? nextLine.spread : -nextLine.spread;
+    }
+
+    // --- No games played yet: lean entirely on the preseason simulation ---
+    if (!lastGame) {
+      const projWins = preseasonByTeam.get(row.team_season_id);
+      const variants =
+        projWins != null
+          ? [
+              `No games played yet, but the preseason model already has ${displayName} penciled in for about ${projWins.toFixed(1)} wins.`,
+              `${displayName} hasn't taken the field yet — the simulation likes them for roughly ${projWins.toFixed(1)} wins this year.`,
+              `Untested so far, but the numbers already have an opinion on ${displayName}: about ${projWins.toFixed(1)} wins on paper.`,
+              `${displayName} is a mystery box until kickoff, but the model has them projected around ${projWins.toFixed(1)} wins.`,
+              `Nothing's happened yet for ${displayName}, but on paper the roster grades out to roughly ${projWins.toFixed(1)} wins.`,
+            ]
+          : [`${displayName} hasn't played a game yet this season.`];
+      return {
+        team_season_id: row.team_season_id,
+        team_name: row.team_name,
+        manager_name: row.manager_name,
+        avatar: row.avatar,
+        rank: i + 1,
+        wins: row.wins,
+        losses: row.losses,
+        ties: row.ties,
+        points_for: row.points_for,
+        writeup: pick(variants, seed),
+      };
+    }
+
+    const own = teamScoreInGame(lastGame, row.team_season_id);
+    const opp = opponentScoreInGame(lastGame, row.team_season_id);
+    const oppName = opponentNameInGame(lastGame, row.team_season_id);
+    const margin = Math.abs(own - opp);
+    const won = own > opp;
+    const tied = own === opp;
+
+    // Streak (3+ in a row is worth mentioning; only fires if long enough
+    // to be the headline rather than the blowout/mismatch below).
+    let streakLen = 0;
+    let streakType: "W" | "L" | "T" | null = null;
+    for (let j = teamGames.length - 1; j >= 0; j--) {
+      const g = teamGames[j];
+      const gOwn = teamScoreInGame(g, row.team_season_id);
+      const gOpp = opponentScoreInGame(g, row.team_season_id);
+      const result: "W" | "L" | "T" = gOwn === gOpp ? "T" : gOwn > gOpp ? "W" : "L";
+      if (streakType === null) {
+        streakType = result;
+        streakLen = 1;
+      } else if (result === streakType) streakLen++;
+      else break;
+    }
+
+    const rosterRank = [...standings]
+      .map((s) => ({ id: s.team_season_id, z: rosterOutlookZByTeam.get(s.team_season_id) ?? 0 }))
+      .sort((a, b) => b.z - a.z)
+      .findIndex((s) => s.id === row.team_season_id) + 1;
+    const rosterRankSuffix = rosterRank === 1 ? "st" : rosterRank === 2 ? "nd" : rosterRank === 3 ? "rd" : "th";
+    const blendedOutlookWins = rosterOutlookByTeam.get(row.team_season_id);
+
+    let quip: string;
+
+    if (streakLen >= 3 && streakType === "W") {
+      quip = pick(
+        [
+          `${displayName} is on a ${streakLen}-game heater — ${oppName} became the latest victim, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+          `Nobody's slowing ${displayName} down right now: ${streakLen} straight wins, most recently over ${oppName}.`,
+          `${streakLen} in a row for ${displayName} after running past ${oppName}, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+          `${displayName} keeps finding ways to win — ${streakLen} straight, latest coming over ${oppName}.`,
+          `${streakLen}-game win streak and climbing for ${displayName} after taking down ${oppName}.`,
+        ],
+        seed
+      );
+    } else if (streakLen >= 3 && streakType === "L") {
+      quip = pick(
+        [
+          `${displayName} can't buy a win right now — ${streakLen} straight losses, the latest to ${oppName}.`,
+          `The wheels are off for ${displayName}: ${streakLen} in a row now after falling to ${oppName}, ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+          `${streakLen} straight losses and counting for ${displayName} — ${oppName} was just the newest team to pile on.`,
+          `${displayName} is stuck in a ${streakLen}-game slide after another loss, this one to ${oppName}.`,
+          `Nothing's going right for ${displayName} — ${streakLen} straight losses, most recently against ${oppName}.`,
+        ],
+        seed
+      );
+    } else if (topScorer?.team_season_id === row.team_season_id) {
+      quip = pick(
+        [
+          `${displayName} leads the league in scoring and it isn't particularly close, at ${(row.points_for ?? 0).toFixed(1)} points.`,
+          `Nobody in the league is outscoring ${displayName} right now — ${(row.points_for ?? 0).toFixed(1)} points and counting.`,
+          `${displayName} is the league's top scorer so far, ${(row.points_for ?? 0).toFixed(1)} points and climbing.`,
+        ],
+        seed
+      );
+    } else if (row.team_season_id === biggestOverachieverId) {
+      quip = pick(
+        [
+          `${displayName}'s record is outrunning the roster — ranked ${rosterRank}${rosterRankSuffix} in the league by roster strength but playing like a lot more.`,
+          `${displayName} is winning above their roster's weight class right now — enjoy it while it lasts.`,
+          `On paper ${displayName} ranks ${rosterRank}${rosterRankSuffix} in roster strength — on the field, they're playing like a top team.`,
+          `${displayName} is getting more out of this roster than anyone expected so far.`,
+        ],
+        seed
+      );
+    } else if (row.team_season_id === biggestUnderachieverId && blendedOutlookWins != null) {
+      quip = pick(
+        [
+          `${displayName} has the roster to contend but the record doesn't show it yet — about ${blendedOutlookWins.toFixed(1)} projected wins says better weeks are coming.`,
+          `The results haven't caught up to the talent for ${displayName} — the roster still projects for roughly ${blendedOutlookWins.toFixed(1)} wins.`,
+          `${displayName} is the biggest gap between roster and record in the league right now — ${blendedOutlookWins.toFixed(1)} projected wins says it won't last.`,
+          `Don't sleep on ${displayName} — the record is rough, but the roster's still projected for about ${blendedOutlookWins.toFixed(1)} wins.`,
+        ],
+        seed
+      );
+    } else if (margin >= 25) {
+      quip = won
+        ? pick(
+            [
+              `${displayName} turned ${oppName} into a punching bag, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `${displayName} didn't just beat ${oppName}, they lapped them, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `A ${margin.toFixed(1)}-point beatdown of ${oppName} — ${displayName} made a statement.`,
+              `${displayName} left no doubt against ${oppName}, winning ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `${oppName} never had a chance — ${displayName} won by ${margin.toFixed(1)}.`,
+            ],
+            seed
+          )
+        : pick(
+            [
+              `${displayName} got run off the field by ${oppName}, ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+              `Ugly one for ${displayName} — a ${margin.toFixed(1)}-point beatdown at the hands of ${oppName}.`,
+              `${displayName} had no answer for ${oppName}, losing by ${margin.toFixed(1)}.`,
+              `Not much to like here — ${displayName} was overwhelmed by ${oppName}, ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+            ],
+            seed
+          );
+    } else if (nextLine && Math.abs(teamSpread) >= 15) {
+      quip =
+        teamSpread > 0
+          ? pick(
+              [
+                `${displayName} walks into Week ${nextLine.week} as a ${teamSpread}-point bully over ${nextOppName}.`,
+                `${displayName} shouldn't have much trouble with ${nextOppName} in Week ${nextLine.week} — favored by ${teamSpread}.`,
+                `Week ${nextLine.week} looks like a formality for ${displayName}, favored by ${teamSpread} over ${nextOppName}.`,
+              ],
+              seed
+            )
+          : pick(
+              [
+                `${displayName} is being set up to get run over in Week ${nextLine.week} — a ${Math.abs(teamSpread)}-point underdog against ${nextOppName}.`,
+                `Rough spot for ${displayName}: a ${Math.abs(teamSpread)}-point dog against ${nextOppName} in Week ${nextLine.week}.`,
+                `Week ${nextLine.week} isn't kind to ${displayName}, a ${Math.abs(teamSpread)}-point underdog against ${nextOppName}.`,
+              ],
+              seed
+            );
+    } else if (tied) {
+      quip = pick(
+        [
+          `${displayName} tied ${oppName} ${own.toFixed(1)}-${opp.toFixed(1)} — fantasy football's rarest result.`,
+          `A dead-even ${own.toFixed(1)}-${opp.toFixed(1)} tie between ${displayName} and ${oppName} — statistically almost impossible.`,
+        ],
+        seed
+      );
+    } else if (margin < 5) {
+      quip = won
+        ? pick(
+            [
+              `${displayName} survived ${oppName} by the skin of their teeth, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `${displayName} escaped ${oppName} in a nail-biter, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `A gut-check win for ${displayName}, edging ${oppName} by ${margin.toFixed(1)}.`,
+              `${displayName} held on against ${oppName} in a game that came down to the wire.`,
+            ],
+            seed
+          )
+        : pick(
+            [
+              `${displayName} let one slip away against ${oppName}, ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+              `Heartbreaker for ${displayName} — lost to ${oppName} by ${margin.toFixed(1)}.`,
+              `So close — ${displayName} fell to ${oppName} by just ${margin.toFixed(1)}.`,
+              `${displayName} was right there against ${oppName} but came up ${margin.toFixed(1)} short.`,
+            ],
+            seed
+          );
+    } else {
+      quip = won
+        ? pick(
+            [
+              `${displayName} took care of business against ${oppName}, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `No drama for ${displayName} in a ${own.toFixed(1)}-${opp.toFixed(1)} win over ${oppName}.`,
+              `${displayName} did what they were supposed to against ${oppName}, ${own.toFixed(1)}-${opp.toFixed(1)}.`,
+              `A comfortable ${own.toFixed(1)}-${opp.toFixed(1)} win for ${displayName} over ${oppName}.`,
+            ],
+            seed
+          )
+        : pick(
+            [
+              `${displayName} couldn't get past ${oppName}, ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+              `${displayName} came up short against ${oppName}, ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+              `${displayName} didn't have enough this week, falling to ${oppName} ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+              `A quiet loss for ${displayName}, beaten by ${oppName} ${opp.toFixed(1)}-${own.toFixed(1)}.`,
+            ],
+            seed
+          );
+    }
+
+    return {
+      team_season_id: row.team_season_id,
+      team_name: row.team_name,
+      manager_name: row.manager_name,
+      avatar: row.avatar,
+      rank: i + 1,
+      wins: row.wins,
+      losses: row.losses,
+      ties: row.ties,
+      points_for: row.points_for,
+      writeup: quip,
+    };
+  });
 }
 
 export type DraftPick = {
