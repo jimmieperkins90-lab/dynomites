@@ -198,7 +198,12 @@ export default async function HistoryPage() {
               </tr>
             </thead>
             <tbody>
-              {careerStats.map((m) => {
+              {[...careerStats]
+                .sort(
+                  (a, b) =>
+                    b.total_wins - a.total_wins || (b.total_points_for ?? 0) - (a.total_points_for ?? 0)
+                )
+                .map((m) => {
                 const games = m.total_wins + m.total_losses + m.total_ties;
                 const winPct = games > 0 ? (m.total_wins + m.total_ties * 0.5) / games : 0;
                 const divTitles = divisionTitles[m.manager_name] ?? 0;
