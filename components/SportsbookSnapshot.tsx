@@ -129,14 +129,14 @@ export function SportsbookSnapshot({ lines }: { lines: ProjectedLine[] }) {
         {thisWeek != null && (
           <div>
             <div className="flex items-baseline justify-between mb-3">
-              <h2 className="font-display text-xl text-[var(--color-rust)] tracking-wide">
+              <h2 className="font-display text-xl text-[var(--color-cream)] tracking-wide [text-shadow:2px_2px_0_rgba(0,0,0,0.25)]">
                 This Week&apos;s Lines <span className="font-mono text-sm opacity-60">· Week {thisWeek}</span>
               </h2>
               <Link href="/betting" className="font-mono text-xs underline opacity-60 hover:opacity-100">
                 Sportsbook
               </Link>
             </div>
-            <div className="flex items-center justify-end gap-3 font-mono text-[10px] uppercase text-[rgba(32,32,15,0.45)] pr-4 mb-1">
+            <div className="flex items-center justify-end gap-3 font-mono text-[10px] uppercase text-[rgba(32,32,15,0.7)] pr-4 mb-1">
               <span className="w-14 text-right">Spread</span>
               <span className="w-14 text-right">ML</span>
             </div>
@@ -150,14 +150,14 @@ export function SportsbookSnapshot({ lines }: { lines: ProjectedLine[] }) {
         {lastWeek != null && (
           <div>
             <div className="flex items-baseline justify-between mb-3">
-              <h2 className="font-display text-xl text-[var(--color-rust)] tracking-wide">
+              <h2 className="font-display text-xl text-[var(--color-cream)] tracking-wide [text-shadow:2px_2px_0_rgba(0,0,0,0.25)]">
                 Last Week&apos;s Results <span className="font-mono text-sm opacity-60">· Week {lastWeek}</span>
               </h2>
               <Link href="/betting" className="font-mono text-xs underline opacity-60 hover:opacity-100">
                 Sportsbook
               </Link>
             </div>
-            <div className="flex items-center justify-end gap-3 font-mono text-[10px] uppercase text-[rgba(32,32,15,0.45)] pr-4 mb-1">
+            <div className="flex items-center justify-end gap-3 font-mono text-[10px] uppercase text-[rgba(32,32,15,0.7)] pr-4 mb-1">
               <span className="w-16 text-center">Spread</span>
               <span className="w-14 text-right">Final</span>
             </div>
