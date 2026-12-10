@@ -1,4 +1,5 @@
-import { getDraftHistory, type DraftPick } from "@/lib/queries";
+import Link from "next/link";
+import { getDraftHistory, getDraftPickTradeLinks, type DraftPick } from "@/lib/queries";
 import { DraftFilters } from "@/components/DraftFilters";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export default async function DraftPage({
 }: {
   searchParams: Promise<{ team?: string; round?: string; position?: string; draft?: string }>;
 }) {
-  const picks = await getDraftHistory();
+  const [picks, tradeLinks] = await Promise.all([getDraftHistory(), getDraftPickTradeLinks()]);
 
   if (picks.length === 0) {
     return (
@@ -45,6 +46,22 @@ export default async function DraftPage({
         </p>
       </main>
     );
+  }
+
+  // manager -> team name per season, so "(from X)" can name the original
+  // team the way the Team column does.
+  const teamByManagerSeason = new Map<string, string>();
+  for (const p of picks) {
+    if (p.manager_name && p.team_name) teamByManagerSeason.set(`${p.season_year}-${p.manager_name}`, p.team_name);
+  }
+  function tradedFrom(pick: DraftPick): { from: string; tradeId: string | null } | null {
+    if (isAuction(pick)) return null; // auction slots aren't real picks
+    if (!pick.original_manager_name || !pick.manager_name) return null;
+    if (pick.original_manager_name === pick.manager_name) return null;
+    const from =
+      teamByManagerSeason.get(`${pick.season_year}-${pick.original_manager_name}`) ?? pick.original_manager_name;
+    const key = `${pick.season_year}-${pick.round}-${pick.original_manager_id}-${pick.manager_name}`;
+    return { from, tradeId: tradeLinks[key] ?? null };
   }
 
   const params = await searchParams;
@@ -213,6 +230,24 @@ export default async function DraftPage({
                         <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.6)]">{pick.position ?? "—"}</td>
                         <td className="px-4 py-2.5 font-body text-[rgba(32,32,15,0.8)]">
                           {pick.team_name ?? pick.manager_name ?? "—"}
+                          {(() => {
+                            const t = tradedFrom(pick);
+                            if (!t) return null;
+                            return (
+                              <span className="ml-2 font-mono text-[11px] text-[rgba(32,32,15,0.5)]">
+                                (from {t.from}
+                                {t.tradeId && (
+                                  <>
+                                    {" · "}
+                                    <Link href={`/trades#trade-${t.tradeId}`} className="underline hover:text-[var(--color-rust)]">
+                                      trade
+                                    </Link>
+                                  </>
+                                )}
+                                )
+                              </span>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ))}

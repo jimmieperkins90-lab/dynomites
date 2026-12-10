@@ -1603,6 +1603,8 @@ export type DraftPick = {
   team_name: string | null;
   manager_name: string | null;
   auction_amount: number | null; // price paid, auction drafts only
+  original_manager_id: string | null; // whose slot this pick started in
+  original_manager_name: string | null;
 };
 
 // Every draft pick ever synced, across the initial (startup) draft and every
@@ -1673,6 +1675,26 @@ export async function getDraftPickLabelsByOriginalOwner(): Promise<Record<string
     labels[`${row.season_year}-${row.round}-${row.original_manager_id}`] = label;
   }
   return labels;
+}
+
+// Maps a drafted pick to the trade that moved it to the team that used it,
+// so the Draft page can link "(from X)" to that trade. Key:
+// `${season}-${round}-${original_manager_id}-${drafting manager name}`. When a
+// pick changed hands more than once, the most recent trade into the drafting
+// manager wins.
+export async function getDraftPickTradeLinks(): Promise<Record<string, string>> {
+  const trades = await getAllTrades(); // newest first
+  const links: Record<string, string> = {};
+  for (const trade of trades) {
+    for (const item of trade.items) {
+      if (item.item_type !== "draft_pick") continue;
+      if (item.traded_pick_season == null || item.traded_pick_round == null) continue;
+      if (!item.original_manager_id || !item.manager_name) continue;
+      const key = `${item.traded_pick_season}-${item.traded_pick_round}-${item.original_manager_id}-${item.manager_name}`;
+      if (!(key in links)) links[key] = trade.trade_id; // first seen = newest
+    }
+  }
+  return links;
 }
 
 export type TradeItem = {

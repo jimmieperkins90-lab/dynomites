@@ -75,7 +75,10 @@ function TradeCard({ trade, pickLabels }: { trade: Trade; pickLabels: Record<str
   const teamEntries = Array.from(byTeam.entries());
 
   return (
-    <div className="panel px-4 py-4 sm:px-6 sm:py-5">
+    <div
+      id={`trade-${trade.trade_id}`}
+      className="panel px-4 py-4 sm:px-6 sm:py-5 scroll-mt-24 target:ring-2 target:ring-[var(--color-gold)]"
+    >
       <p className="font-mono text-xs uppercase tracking-widest opacity-50 mb-4">{formatDateLine(trade)}</p>
 
       <div className="flex flex-col sm:flex-row items-stretch gap-3 sm:gap-4">
