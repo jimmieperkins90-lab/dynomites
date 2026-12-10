@@ -4,6 +4,8 @@ import {
   getProjectedLines,
   getProjectedWinTotals,
   getLineResult,
+  getTeamBettingRecords,
+  type TeamBettingRecord,
   type ProjectedLine,
 } from "@/lib/queries";
 import Link from "next/link";
@@ -51,6 +53,65 @@ function weekStatus(games: ProjectedLine[]): "Final" | "In Progress" | "Upcoming
   return "In Progress";
 }
 
+function fmtWLT(a: number, b: number, c: number): string {
+  return `${a}-${b}${c > 0 ? `-${c}` : ""}`;
+}
+
+function TeamRecordRow({ record: r }: { record: TeamBettingRecord }) {
+  const name = r.team_name ?? r.manager_name;
+  const mark = (v: string) =>
+    v === "W" || v === "O" ? "text-[var(--color-gold)] font-bold" : v === "L" || v === "U" ? "" : "opacity-50";
+  return (
+    <details className="panel">
+      <summary className="cursor-pointer list-none px-5 py-3 grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_5rem_6rem_6rem] gap-3 items-center">
+        <span className="inline-flex items-center gap-2 font-body min-w-0">
+          <Avatar avatar={r.avatar} name={r.manager_name} size={22} />
+          <span className="truncate">{name}</span>
+        </span>
+        <span className="font-mono text-sm text-right hidden sm:block">{fmtWLT(r.ml.w, r.ml.l, r.ml.t)}</span>
+        <span className="font-mono text-sm text-right hidden sm:block">{fmtWLT(r.ats.w, r.ats.l, r.ats.p)}</span>
+        <span className="font-mono text-sm text-right hidden sm:block">{fmtWLT(r.ou.o, r.ou.u, r.ou.p)}</span>
+        <span className="font-mono text-xs text-right sm:hidden">
+          ML {fmtWLT(r.ml.w, r.ml.l, r.ml.t)} · ATS {fmtWLT(r.ats.w, r.ats.l, r.ats.p)} · O/U{" "}
+          {fmtWLT(r.ou.o, r.ou.u, r.ou.p)}
+        </span>
+      </summary>
+      <div className="px-5 pb-4 border-t border-[rgba(32,32,15,0.12)] pt-3 overflow-x-auto">
+        <table className="w-full text-xs font-mono min-w-[420px]">
+          <thead>
+            <tr className="text-left text-[rgba(32,32,15,0.45)] uppercase">
+              <th className="py-1 font-normal">Wk</th>
+              <th className="py-1 font-normal">Opponent</th>
+              <th className="py-1 font-normal text-right">Score</th>
+              <th className="py-1 font-normal text-right">ML</th>
+              <th className="py-1 font-normal text-right">Spread</th>
+              <th className="py-1 font-normal text-right">O/U</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.games.map((g) => (
+              <tr key={g.week} className="border-t border-[rgba(32,32,15,0.08)]">
+                <td className="py-1.5">{g.week}</td>
+                <td className="py-1.5 font-body text-sm">{g.opponent}</td>
+                <td className="py-1.5 text-right">
+                  {g.teamPoints.toFixed(1)}-{g.oppPoints.toFixed(1)}
+                </td>
+                <td className={`py-1.5 text-right ${mark(g.ml)}`}>{g.ml}</td>
+                <td className={`py-1.5 text-right ${mark(g.ats)}`}>
+                  {g.ats} <span className="opacity-50">({g.spread > 0 ? `+${g.spread}` : g.spread === 0 ? "PK" : g.spread})</span>
+                </td>
+                <td className={`py-1.5 text-right ${mark(g.ou)}`}>
+                  {g.ou} <span className="opacity-50">({g.total})</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 export default async function BettingPage({
   searchParams,
 }: {
@@ -77,6 +138,12 @@ export default async function BettingPage({
   ]);
 
   const weeks = groupByWeek(lines);
+  const records = getTeamBettingRecords(lines).sort(
+    (a, b) =>
+      b.ml.w - a.ml.w ||
+      b.ats.w - a.ats.w ||
+      (a.team_name ?? a.manager_name).localeCompare(b.team_name ?? b.manager_name)
+  );
 
   return (
     <main className="max-w-4xl mx-auto px-4 py-10">
@@ -151,6 +218,28 @@ export default async function BettingPage({
           </table>
         </div>
       </section>
+
+      {records.length > 0 && (
+        <section className="mb-12">
+          <h2 className="font-display text-xl text-[var(--color-rust)] mb-2 tracking-wide">Team Betting Records</h2>
+          <p className="font-body text-sm text-[rgba(32,32,15,0.6)] mb-4">
+            Season to date, from every graded game. ML is the straight-up (moneyline) record, ATS is
+            against the spread, and O/U is how often the game total went over or under. Click a team
+            for its game-by-game results.
+          </p>
+          <div className="space-y-2">
+            <div className="hidden sm:grid grid-cols-[1fr_5rem_6rem_6rem] gap-3 px-5 font-mono text-[10px] uppercase text-[rgba(32,32,15,0.45)]">
+              <span>Team</span>
+              <span className="text-right">ML</span>
+              <span className="text-right">ATS</span>
+              <span className="text-right">O/U</span>
+            </div>
+            {records.map((r) => (
+              <TeamRecordRow key={r.team_season_id} record={r} />
+            ))}
+          </div>
+        </section>
+      )}
 
       <section>
         <h2 className="font-display text-xl text-[var(--color-rust)] mb-4 tracking-wide">Lines by Week</h2>

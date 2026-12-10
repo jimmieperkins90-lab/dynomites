@@ -1,9 +1,11 @@
 import { Avatar } from "@/components/Avatar";
+import { SportsbookSnapshot } from "@/components/SportsbookSnapshot";
 import Link from "next/link";
 import {
   getSeasonYears,
   getChampion,
   getDivisionChampions,
+  getProjectedLines,
   getTickerItems,
   type StandingsRow,
 } from "@/lib/queries";
@@ -157,7 +159,7 @@ export default async function LandingPage() {
     );
   }
 
-  const [seasons, tickerItems] = await Promise.all([
+  const [seasons, tickerItems, bettingLines] = await Promise.all([
     Promise.all(
       years.map(async (year) => {
         const [champion, divisionChamps] = await Promise.all([
@@ -168,6 +170,7 @@ export default async function LandingPage() {
       })
     ),
     getTickerItems(),
+    getProjectedLines(years[0]),
   ]);
 
   const champions = seasons
@@ -191,6 +194,8 @@ export default async function LandingPage() {
       </p>
 
       <NewsTicker items={tickerItems} />
+
+      <SportsbookSnapshot lines={bettingLines} />
 
       <ChampionsRafter champions={champions} />
       <DivisionChampionsRafter entries={divisionEntries} />

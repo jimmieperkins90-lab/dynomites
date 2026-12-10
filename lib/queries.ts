@@ -1129,6 +1129,88 @@ export function getLineResult(line: ProjectedLine): LineResult | null {
   return { moneyline, spread, overUnder };
 }
 
+export type TeamBettingGame = {
+  week: number;
+  opponent: string;
+  teamPoints: number;
+  oppPoints: number;
+  spread: number; // from THIS team's view: negative = favored by that many
+  total: number; // the over/under line
+  ml: "W" | "L" | "T";
+  ats: "W" | "L" | "P";
+  ou: "O" | "U" | "P";
+};
+
+export type TeamBettingRecord = {
+  team_season_id: string;
+  team_name: string | null;
+  manager_name: string;
+  avatar: string | null;
+  ml: { w: number; l: number; t: number };
+  ats: { w: number; l: number; p: number };
+  ou: { o: number; u: number; p: number };
+  games: TeamBettingGame[];
+};
+
+// Season-to-date betting record for every team, built from the already-graded
+// (played) lines: moneyline (straight-up) record, record against the spread,
+// and over/under record, plus the per-game detail behind each.
+export function getTeamBettingRecords(lines: ProjectedLine[]): TeamBettingRecord[] {
+  const byTeam = new Map<string, TeamBettingRecord>();
+  function team(id: string, name: string | null, manager: string, avatar: string | null) {
+    let r = byTeam.get(id);
+    if (!r) {
+      r = {
+        team_season_id: id,
+        team_name: name,
+        manager_name: manager,
+        avatar,
+        ml: { w: 0, l: 0, t: 0 },
+        ats: { w: 0, l: 0, p: 0 },
+        ou: { o: 0, u: 0, p: 0 },
+        games: [],
+      };
+      byTeam.set(id, r);
+    }
+    return r;
+  }
+
+  const ordered = [...lines].sort((a, b) => a.week - b.week);
+  for (const line of ordered) {
+    const result = getLineResult(line);
+    if (!result || line.home_points == null || line.away_points == null) continue;
+
+    const sides = [
+      { home: true, id: line.home_team_season_id, name: line.home_team_name, mgr: line.home_manager_name, av: line.home_avatar,
+        oppName: line.away_team_name ?? line.away_manager_name, pts: line.home_points, oppPts: line.away_points, spread: -line.spread },
+      { home: false, id: line.away_team_season_id, name: line.away_team_name, mgr: line.away_manager_name, av: line.away_avatar,
+        oppName: line.home_team_name ?? line.home_manager_name, pts: line.away_points, oppPts: line.home_points, spread: line.spread },
+    ];
+    for (const s of sides) {
+      const r = team(s.id, s.name, s.mgr, s.av);
+      const side = s.home ? "home" : "away";
+      const ml: TeamBettingGame["ml"] = result.moneyline === "tie" ? "T" : result.moneyline === side ? "W" : "L";
+      const ats: TeamBettingGame["ats"] = result.spread === "push" ? "P" : result.spread === side ? "W" : "L";
+      const ou: TeamBettingGame["ou"] = result.overUnder === "push" ? "P" : result.overUnder === "over" ? "O" : "U";
+      if (ml === "W") r.ml.w++; else if (ml === "L") r.ml.l++; else r.ml.t++;
+      if (ats === "W") r.ats.w++; else if (ats === "L") r.ats.l++; else r.ats.p++;
+      if (ou === "O") r.ou.o++; else if (ou === "U") r.ou.u++; else r.ou.p++;
+      r.games.push({
+        week: line.week,
+        opponent: s.oppName ?? "Unknown",
+        teamPoints: s.pts,
+        oppPoints: s.oppPts,
+        spread: s.spread,
+        total: line.over_under,
+        ml,
+        ats,
+        ou,
+      });
+    }
+  }
+  return Array.from(byTeam.values());
+}
+
 export type PreseasonProjection = {
   team_season_id: string;
   projected_wins: number;
