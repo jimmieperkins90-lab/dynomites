@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import { getAllTrades, getDraftPickLabelsByOriginalOwner, type Trade, type TradeItem } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -43,16 +44,19 @@ function itemLabel(item: TradeItem, pickLabels: Record<string, string>): string 
 
 function TeamColumn({
   team,
+  avatar,
   items,
   pickLabels,
 }: {
   team: string;
+  avatar: string | null;
   items: TradeItem[];
   pickLabels: Record<string, string>;
 }) {
   return (
     <div className="flex-1 min-w-0">
-      <div className="flex items-baseline gap-2 mb-3">
+      <div className="flex items-center gap-2 mb-3">
+        <Avatar avatar={avatar} name={team} size={28} />
         <span className="font-display text-base sm:text-lg tracking-wide truncate">{team}</span>
         <span className="font-mono text-[10px] uppercase tracking-widest opacity-40 shrink-0">receives</span>
       </div>
@@ -84,7 +88,7 @@ function TradeCard({ trade, pickLabels }: { trade: Trade; pickLabels: Record<str
       <div className="flex flex-col sm:flex-row items-stretch gap-3 sm:gap-4">
         {teamEntries.map(([team, items], i) => (
           <div key={team} className="flex flex-col sm:flex-row items-stretch gap-3 sm:gap-4 flex-1 min-w-0">
-            <TeamColumn team={team} items={items} pickLabels={pickLabels} />
+            <TeamColumn team={team} avatar={items[0]?.avatar ?? null} items={items} pickLabels={pickLabels} />
             {i < teamEntries.length - 1 && (
               <>
                 <span

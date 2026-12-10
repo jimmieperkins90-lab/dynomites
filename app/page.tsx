@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import Link from "next/link";
 import {
   getSeasonYears,
@@ -31,6 +32,7 @@ function HangingBanner({
   colorClass,
   titleLine,
   teamName,
+  avatar,
   owner,
   record,
   year,
@@ -38,6 +40,7 @@ function HangingBanner({
   colorClass: string;
   titleLine: string;
   teamName: string;
+  avatar: string | null;
   owner: string;
   record: string;
   year: number;
@@ -55,6 +58,9 @@ function HangingBanner({
             {titleLine}
           </p>
           <div className="h-px bg-[rgba(242,232,201,0.3)] my-3 mx-8" />
+          <div className="flex justify-center mb-3">
+            <Avatar avatar={avatar} name={owner} size={56} />
+          </div>
           <p className="font-display text-3xl leading-snug text-[var(--color-cream)] break-words">
             {teamName}
           </p>
@@ -88,6 +94,7 @@ function ChampionsRafter({
             colorClass="banner-flag-champion"
             titleLine="League Champions"
             teamName={champion.team_name ?? champion.manager_name}
+            avatar={champion.avatar}
             owner={champion.manager_name}
             record={formatRecord(champion)}
             year={year}
@@ -113,6 +120,7 @@ function DivisionChampionsRafter({ entries }: { entries: DivisionChampionEntry[]
             colorClass={divisionColorClass(team.division)}
             titleLine={`${team.division ?? ""} Division Champions`}
             teamName={team.team_name ?? team.manager_name}
+            avatar={team.avatar}
             owner={team.manager_name}
             record={formatRecord(team)}
             year={year}

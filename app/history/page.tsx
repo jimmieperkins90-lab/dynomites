@@ -22,6 +22,7 @@ function RecordCard({
   points,
   manager,
   team,
+  avatar,
   opponentPoints,
   opponentManager,
   season,
@@ -32,6 +33,7 @@ function RecordCard({
   points: number | null;
   manager: string;
   team: string | null;
+  avatar?: string | null;
   opponentPoints?: number | null;
   opponentManager?: string | null;
   season: number;
@@ -42,7 +44,10 @@ function RecordCard({
     <div className="panel p-5 hover:border-[var(--color-gold)] transition-colors h-full">
       <p className="font-mono text-xs text-[rgba(32,32,15,0.5)] uppercase tracking-widest mb-2">{title}</p>
       <p className="font-display text-3xl text-[var(--color-gold)]">{fmt(points)}</p>
-      <p className="font-body mt-1">{team ?? manager}</p>
+      <p className="font-body mt-1 flex items-center gap-2">
+        <Avatar avatar={avatar} name={manager} size={24} />
+        {team ?? manager}
+      </p>
       <p className="font-mono text-xs text-[rgba(32,32,15,0.5)]">{manager}</p>
       {opponentManager && (
         <p className="font-mono text-xs text-[rgba(32,32,15,0.4)] mt-2">
@@ -61,9 +66,11 @@ function MarginRecordCard({
   title,
   winnerManager,
   winnerTeam,
+  winnerAvatar,
   winnerPoints,
   loserManager,
   loserTeam,
+  loserAvatar,
   loserPoints,
   season,
   week,
@@ -72,9 +79,11 @@ function MarginRecordCard({
   title: string;
   winnerManager: string;
   winnerTeam: string | null;
+  winnerAvatar?: string | null;
   winnerPoints: number;
   loserManager: string;
   loserTeam: string | null;
+  loserAvatar?: string | null;
   loserPoints: number;
   season: number;
   week: number;
@@ -86,14 +95,20 @@ function MarginRecordCard({
       <div className="panel p-5 hover:border-[var(--color-gold)] transition-colors h-full">
         <p className="font-mono text-xs text-[rgba(32,32,15,0.5)] uppercase tracking-widest mb-2">{title}</p>
         <p className="font-display text-3xl text-[var(--color-gold)]">Won by {margin.toFixed(1)}</p>
-        <p className="font-body mt-2">
-          {winnerTeam ?? winnerManager}{" "}
-          <span className="font-mono text-sm text-[rgba(32,32,15,0.6)]">({winnerPoints.toFixed(1)})</span>
+        <p className="font-body mt-2 flex items-center gap-2">
+          <Avatar avatar={winnerAvatar} name={winnerManager} size={24} />
+          <span>
+            {winnerTeam ?? winnerManager}{" "}
+            <span className="font-mono text-sm text-[rgba(32,32,15,0.6)]">({winnerPoints.toFixed(1)})</span>
+          </span>
         </p>
         <p className="font-mono text-xs text-[rgba(32,32,15,0.5)]">{winnerManager}</p>
-        <p className="font-body mt-2 text-[rgba(32,32,15,0.7)]">
-          def. {loserTeam ?? loserManager}{" "}
-          <span className="font-mono text-sm">({loserPoints.toFixed(1)})</span>
+        <p className="font-body mt-2 text-[rgba(32,32,15,0.7)] flex items-center gap-2">
+          <Avatar avatar={loserAvatar} name={loserManager} size={20} />
+          <span>
+            def. {loserTeam ?? loserManager}{" "}
+            <span className="font-mono text-sm">({loserPoints.toFixed(1)})</span>
+          </span>
         </p>
         <p className="font-mono text-xs text-[rgba(32,32,15,0.4)] mt-2">
           {season} Wk {week}
@@ -142,17 +157,21 @@ export default async function HistoryPage() {
       ? {
           winnerManager: game.home_manager_name,
           winnerTeam: game.home_team_name,
+          winnerAvatar: game.home_avatar,
           winnerPoints: game.home_points,
           loserManager: game.away_manager_name ?? "Unknown",
           loserTeam: game.away_team_name,
+          loserAvatar: game.away_avatar,
           loserPoints: game.away_points,
         }
       : {
           winnerManager: game.away_manager_name ?? "Unknown",
           winnerTeam: game.away_team_name,
+          winnerAvatar: game.away_avatar,
           winnerPoints: game.away_points,
           loserManager: game.home_manager_name,
           loserTeam: game.home_team_name,
+          loserAvatar: game.home_avatar,
           loserPoints: game.home_points,
         };
   }
@@ -234,6 +253,7 @@ export default async function HistoryPage() {
               points={highest.points}
               manager={highest.manager_name}
               team={highest.team_name}
+              avatar={highest.avatar}
               opponentPoints={highest.opponent_points}
               opponentManager={highest.opponent_manager_name}
               season={highest.season_year}
@@ -247,6 +267,7 @@ export default async function HistoryPage() {
               points={lowest.points}
               manager={lowest.manager_name}
               team={lowest.team_name}
+              avatar={lowest.avatar}
               opponentPoints={lowest.opponent_points}
               opponentManager={lowest.opponent_manager_name}
               season={lowest.season_year}

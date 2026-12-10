@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import {
   getSeasonYears,
   getProjectedLines,
@@ -128,7 +129,12 @@ export default async function BettingPage({
                 })
                 .map((row) => (
                   <tr key={row.team_season_id} className="border-t border-[rgba(32,32,15,0.12)]">
-                    <td className="px-4 py-2.5 font-body">{row.team_name ?? row.manager_name}</td>
+                    <td className="px-4 py-2.5 font-body">
+                      <span className="inline-flex items-center gap-2">
+                        <Avatar avatar={row.avatar} name={row.manager_name} size={22} />
+                        {row.team_name ?? row.manager_name}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 font-mono text-right">
                       {row.wins}-{row.losses}
                       {row.ties > 0 ? `-${row.ties}` : ""}
@@ -178,8 +184,20 @@ export default async function BettingPage({
                   <div className="px-5 pb-5 space-y-4 border-t border-[rgba(32,32,15,0.12)] pt-4">
                     {games.map((line) => {
                       const result = getLineResult(line);
-                      const homeName = line.home_team_name ?? line.home_manager_name;
-                      const awayName = line.away_team_name ?? line.away_manager_name;
+                      const homeLabel = line.home_team_name ?? line.home_manager_name;
+                      const awayLabel = line.away_team_name ?? line.away_manager_name;
+                      const homeName = (
+                        <span className="inline-flex items-center gap-2">
+                          <Avatar avatar={line.home_avatar} name={line.home_manager_name} size={22} />
+                          {homeLabel}
+                        </span>
+                      );
+                      const awayName = (
+                        <span className="inline-flex items-center gap-2">
+                          <Avatar avatar={line.away_avatar} name={line.away_manager_name} size={22} />
+                          {awayLabel}
+                        </span>
+                      );
 
                       if (result) {
                         // Played -- show the final score and grade all three bet types.
@@ -233,13 +251,13 @@ export default async function BettingPage({
                                 ML:{" "}
                                 {result.moneyline === "tie"
                                   ? "Tie"
-                                  : `${result.moneyline === "home" ? homeName : awayName} won`}
+                                  : `${result.moneyline === "home" ? homeLabel : awayLabel} won`}
                               </span>
                               <span>
                                 Spread ({formatSpread(line.spread)}):{" "}
                                 {result.spread === "push"
                                   ? "Push"
-                                  : `${result.spread === "home" ? homeName : awayName} covered`}
+                                  : `${result.spread === "home" ? homeLabel : awayLabel} covered`}
                               </span>
                               <span>
                                 O/U ({line.over_under}):{" "}

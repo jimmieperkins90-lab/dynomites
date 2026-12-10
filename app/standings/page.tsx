@@ -8,6 +8,7 @@ import {
   type GameResult,
   type PlayoffRound,
 } from "@/lib/queries";
+import { Avatar } from "@/components/Avatar";
 import { TeamStandingsRow } from "@/components/TeamStandingsRow";
 
 export const dynamic = "force-dynamic";
@@ -30,11 +31,17 @@ function BracketGameCard({ game }: { game: GameResult }) {
     <Link href={`/games/${game.home_matchup_id}`}>
       <div className="panel px-4 py-3 hover:border-[var(--color-gold)] transition-colors">
         <p className={`font-body text-sm ${homeWon ? "text-[var(--color-gold)] font-bold" : ""}`}>
-          {game.home_team_name ?? game.home_manager_name}{" "}
+          <span className="inline-flex items-center gap-2">
+            <Avatar avatar={game.home_avatar} name={game.home_manager_name} size={20} />
+            {game.home_team_name ?? game.home_manager_name}
+          </span>{" "}
           <span className="font-mono">{fmt(game.home_points)}</span>
         </p>
         <p className={`font-body text-sm ${!homeWon ? "text-[var(--color-gold)] font-bold" : ""}`}>
-          {game.away_team_name ?? game.away_manager_name}{" "}
+          <span className="inline-flex items-center gap-2">
+            <Avatar avatar={game.away_avatar} name={game.away_manager_name ?? "?"} size={20} />
+            {game.away_team_name ?? game.away_manager_name}
+          </span>{" "}
           <span className="font-mono">{fmt(game.away_points)}</span>
         </p>
       </div>
@@ -119,16 +126,18 @@ function FilteredGameRow({ game }: { game: GameResult }) {
     <Link href={`/games/${game.home_matchup_id}`} className="block">
       <div className="panel px-5 py-3 flex items-center justify-between gap-4 hover:border-[var(--color-gold)] transition-colors">
         <div className="flex-1 min-w-0">
-          <p className={`font-body text-sm truncate ${homeWon ? "text-[var(--color-gold)] font-bold" : ""}`}>
-            {game.home_team_name ?? game.home_manager_name}
+          <p className={`font-body text-sm truncate flex items-center gap-2 ${homeWon ? "text-[var(--color-gold)] font-bold" : ""}`}>
+            <Avatar avatar={game.home_avatar} name={game.home_manager_name} size={22} />
+            <span className="truncate">{game.home_team_name ?? game.home_manager_name}</span>
           </p>
         </div>
         <div className="font-mono text-sm shrink-0">
           {played ? `${fmt(game.home_points)} - ${fmt(game.away_points)}` : "—"}
         </div>
         <div className="flex-1 min-w-0 text-right">
-          <p className={`font-body text-sm truncate ${awayWon ? "text-[var(--color-gold)] font-bold" : ""}`}>
-            {game.away_team_name ?? game.away_manager_name ?? "Unknown"}
+          <p className={`font-body text-sm truncate flex items-center justify-end gap-2 ${awayWon ? "text-[var(--color-gold)] font-bold" : ""}`}>
+            <span className="truncate">{game.away_team_name ?? game.away_manager_name ?? "Unknown"}</span>
+            <Avatar avatar={game.away_avatar} name={game.away_manager_name ?? "?"} size={22} />
           </p>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import { getFranchiseValuations } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,10 @@ export default async function ValuationsPage() {
                 <tr key={v.manager_id} className="border-t border-[rgba(32,32,15,0.12)]">
                   <td className="px-4 py-2.5 font-mono text-[rgba(32,32,15,0.55)]">{i + 1}</td>
                   <td className="px-4 py-2.5">
-                    <p className="font-body text-lg font-bold">{v.team_name ?? v.manager_name}</p>
+                    <p className="font-body text-lg font-bold flex items-center gap-2.5">
+                      <Avatar avatar={v.avatar} name={v.manager_name} size={30} />
+                      {v.team_name ?? v.manager_name}
+                    </p>
                     <p className="font-mono text-sm text-[rgba(32,32,15,0.55)]">{v.manager_name}</p>
                     {v.note && (
                       <p className="font-mono text-xs text-[rgba(32,32,15,0.4)] mt-1">{v.note}</p>

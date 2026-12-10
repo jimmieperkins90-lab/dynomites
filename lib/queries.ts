@@ -865,10 +865,12 @@ export type ProjectedLine = {
   home_team_season_id: string;
   home_manager_name: string;
   home_team_name: string | null;
+  home_avatar: string | null;
   home_projected: number;
   away_team_season_id: string;
   away_manager_name: string;
   away_team_name: string | null;
+  away_avatar: string | null;
   away_projected: number;
   home_win_prob: number;
   home_moneyline: number;
@@ -1025,10 +1027,12 @@ export async function getProjectedLines(year: number): Promise<ProjectedLine[]> 
       home_team_season_id: g.home_team_season_id,
       home_manager_name: g.home_manager_name,
       home_team_name: g.home_team_name,
+      home_avatar: g.home_avatar,
       home_projected: homeProjected,
       away_team_season_id: g.away_team_season_id,
       away_manager_name: g.away_manager_name ?? "Unknown",
       away_team_name: g.away_team_name,
+      away_avatar: g.away_avatar,
       away_projected: awayProjected,
       home_win_prob: homeWinProb,
       home_moneyline: probToMoneyline(homeWinProb),
@@ -1712,6 +1716,7 @@ export type TradeItem = {
   original_manager_name: string | null;
   previous_team_season_id: string | null;
   previous_team_name: string | null;
+  avatar: string | null;
 };
 
 export type Trade = {
@@ -1765,6 +1770,7 @@ export async function getAllTrades(): Promise<Trade[]> {
       original_manager_name: row.original_manager_name,
       previous_team_season_id: row.previous_team_season_id,
       previous_team_name: row.previous_team_name,
+      avatar: row.avatar ?? null,
     });
   }
 

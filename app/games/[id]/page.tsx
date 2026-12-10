@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/Avatar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getGameById, getLineupsForMatchup, type LineupRow } from "@/lib/queries";
@@ -118,6 +119,9 @@ export default async function BoxScorePage({
             >
               {game.home_team_name ?? game.home_manager_name}
             </p>
+            <div className="flex justify-end mt-2">
+              <Avatar avatar={game.home_avatar} name={game.home_manager_name} size={40} />
+            </div>
             <p className="font-mono text-xs text-[rgba(32,32,15,0.5)]">{game.home_manager_name}</p>
           </div>
           <div className="font-mono text-3xl shrink-0">
@@ -133,6 +137,9 @@ export default async function BoxScorePage({
             >
               {game.away_team_name ?? game.away_manager_name}
             </p>
+            <div className="flex justify-start mt-2">
+              <Avatar avatar={game.away_avatar} name={game.away_manager_name ?? "?"} size={40} />
+            </div>
             <p className="font-mono text-xs text-[rgba(32,32,15,0.5)]">{game.away_manager_name}</p>
           </div>
         </div>
